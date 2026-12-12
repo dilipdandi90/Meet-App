@@ -120,6 +120,7 @@ export default function App() {
   const [maskUrl, setMaskUrl] = useState(true)
   const [autoMuteOnDecoy, setAutoMuteOnDecoy] = useState(true)
   const [decoyActive, setDecoyActive] = useState(false)
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
 
   // Pre-join media toggles
   const [preMicOn, setPreMicOn] = useState(true)
@@ -712,6 +713,7 @@ export default function App() {
       setUnreadCount(0)
       setCallSeconds(0)
       setDecoyActive(false)
+      setLeaveConfirmOpen(false)
       if (returnToLobby) {
         setPhase('lobby')
       }
@@ -954,6 +956,38 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Intercept phone/browser Back button while in a room and show confirmation popup
+  useEffect(() => {
+    if (phase !== 'room' && phase !== 'waiting') return
+
+    try {
+      if (!window.history.state?.velvetRoomGuard) {
+        window.history.pushState({ velvetRoomGuard: true }, '')
+      }
+    } catch {}
+
+    const onPopState = () => {
+      if (intentionalLeaveRef.current) return
+      try {
+        window.history.pushState({ velvetRoomGuard: true }, '')
+      } catch {}
+      setLeaveConfirmOpen(true)
+    }
+
+    const onBeforeUnload = (e) => {
+      if (intentionalLeaveRef.current || phaseRef.current !== 'room') return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+
+    window.addEventListener('popstate', onPopState)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [phase])
 
   // Reconnect immediately & recover WebRTC when user returns from another app
   useEffect(() => {
@@ -1278,6 +1312,37 @@ export default function App() {
           onExitDecoy={toggleDecoyMode}
           onLeave={() => teardownRoom(true)}
         />
+      )}
+
+      {leaveConfirmOpen && (phase === 'room' || phase === 'waiting') && (
+        <div
+          className="confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-dialog-title"
+          onClick={() => setLeaveConfirmOpen(false)}
+        >
+          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+            <h2 id="leave-dialog-title">Leave meeting?</h2>
+            <p>You&apos;re still connected. Do you want to leave this room?</p>
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setLeaveConfirmOpen(false)}
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                className="danger-confirm-btn"
+                onClick={() => teardownRoom(true)}
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   )
