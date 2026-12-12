@@ -154,10 +154,13 @@ export class CloudRoomSocket {
     this._ws = null
     this._rxBuffer = new Uint8Array(0)
     this._pingTimer = null
+    this._pingWatchdogTimer = null
     this._joinRetryTimer = null
     this._joinTimeoutTimer = null
     this._packetId = 1
     this._closed = false
+    this._subReady = false
+    this._onSubReady = null
 
     this.peerId = randomToken(12)
     this._topicBase = ''
@@ -239,6 +242,18 @@ export class CloudRoomSocket {
           }
         } else if (pkt.type === 'PUBLISH') {
           this._handlePublish(pkt.topic, pkt.payload)
+        } else if (pkt.type === 'SUBACK') {
+          this._subReady = true
+          if (this._onSubReady) {
+            const cb = this._onSubReady
+            this._onSubReady = null
+            cb()
+          }
+        } else if (pkt.type === 'PINGRESP') {
+          if (this._pingWatchdogTimer) {
+            clearTimeout(this._pingWatchdogTimer)
+            this._pingWatchdogTimer = null
+          }
         }
       }
     }
@@ -280,6 +295,10 @@ export class CloudRoomSocket {
       clearInterval(this._pingTimer)
       this._pingTimer = null
     }
+    if (this._pingWatchdogTimer) {
+      clearTimeout(this._pingWatchdogTimer)
+      this._pingWatchdogTimer = null
+    }
   }
 
   _stopTimers() {
@@ -315,13 +334,51 @@ export class CloudRoomSocket {
       return
     }
 
-    if (msg.type === 'ping') return
+    if (msg.type === 'ping') {
+      if (this._ws?.readyState === 1) {
+        this._ws.send(new Uint8Array([0xc0, 0x00]))
+        if (this._pingWatchdogTimer) clearTimeout(this._pingWatchdogTimer)
+        this._pingWatchdogTimer = setTimeout(() => {
+          // Socket is silently dead after mobile app switch; force close so reconnect triggers
+          try {
+            this._ws?.close()
+          } catch {}
+        }, 2500)
+      }
+      return
+    }
 
     if (msg.type === 'join') {
-      const { roomId, keyHash, clientId, isCreating, displayName, mode, locked, meta } = msg
+      const {
+        roomId,
+        keyHash,
+        clientId,
+        isCreating,
+        isReconnect,
+        displayName,
+        mode,
+        locked,
+        meta,
+      } = msg
       this._topicBase = `velvet-meet/v1/${keyHash}`
       this._joinParams = msg
+      this._subReady = false
       this._subscribe(`${this._topicBase}/#`)
+
+      const runAfterSub = (fn) => {
+        if (this._subReady) {
+          fn()
+        } else {
+          this._onSubReady = fn
+          setTimeout(() => {
+            if (!this._subReady && !this._closed && this._onSubReady) {
+              const cb = this._onSubReady
+              this._onSubReady = null
+              cb()
+            }
+          }, 400)
+        }
+      }
 
       if (isCreating) {
         this._isHost = true
@@ -343,8 +400,7 @@ export class CloudRoomSocket {
           waiting: new Map(),
         }
 
-        // Slight delay ensures SUBACK settles before remote guests arrive
-        setTimeout(() => {
+        runAfterSub(() => {
           if (this._closed || !this._room) return
           this._publish('host', { hostPeerId: this.peerId, active: true }, true)
           this._emitMessage({
@@ -357,7 +413,7 @@ export class CloudRoomSocket {
             maxPeers: this._room.maxPeers,
             peers: [],
           })
-        }, 120)
+        })
       } else {
         this._isHost = false
         const sendJoinReq = () => {
@@ -370,23 +426,29 @@ export class CloudRoomSocket {
           })
         }
 
-        setTimeout(sendJoinReq, 160)
+        runAfterSub(() => {
+          if (!this._closed) sendJoinReq()
+        })
+
         this._joinRetryTimer = setInterval(() => {
           if (!this._hostKnown && !this._closed) {
             sendJoinReq()
           }
-        }, 1300)
+        }, isReconnect ? 2000 : 1300)
 
-        this._joinTimeoutTimer = setTimeout(() => {
-          if (!this._hostKnown && !this._closed) {
-            this._stopTimers()
-            this._emitMessage({
-              type: 'error',
-              code: 'NOT_STARTED',
-              message: 'The host has not opened this room yet. Ask them to start the room first.',
-            })
-          }
-        }, 6500)
+        // Never kick an already-joined user back to lobby on reconnect
+        if (!isReconnect) {
+          this._joinTimeoutTimer = setTimeout(() => {
+            if (!this._hostKnown && !this._closed) {
+              this._stopTimers()
+              this._emitMessage({
+                type: 'error',
+                code: 'NOT_STARTED',
+                message: 'The host has not opened this room yet. Ask them to start the room first.',
+              })
+            }
+          }, 8000)
+        }
       }
       return
     }
@@ -479,6 +541,16 @@ export class CloudRoomSocket {
 
   _admitGuest(guest) {
     if (!this._room) return
+
+    // Remove any stale peer entry with the same returning clientId BEFORE checking capacity
+    for (const [oldPid, oldPeer] of Array.from(this._room.peers.entries())) {
+      if (oldPeer.clientId === guest.clientId && oldPid !== guest.peerId) {
+        this._room.peers.delete(oldPid)
+        this._publish('broadcast', { type: 'peer-left', peerId: oldPid })
+        this._emitMessage({ type: 'peer-left', peerId: oldPid })
+      }
+    }
+
     if (this._room.peers.size >= this._room.maxPeers) {
       this._publish(`to/${guest.peerId}`, {
         type: 'error',
@@ -486,15 +558,6 @@ export class CloudRoomSocket {
         message: `This private room is full (${this._room.maxPeers} max).`,
       })
       return
-    }
-
-    // Remove any stale peer entry with the same returning clientId
-    for (const [oldPid, oldPeer] of this._room.peers.entries()) {
-      if (oldPeer.clientId === guest.clientId && oldPid !== guest.peerId) {
-        this._room.peers.delete(oldPid)
-        this._publish('broadcast', { type: 'peer-left', peerId: oldPid })
-        this._emitMessage({ type: 'peer-left', peerId: oldPid })
-      }
     }
 
     this._room.admittedClients.add(guest.clientId)

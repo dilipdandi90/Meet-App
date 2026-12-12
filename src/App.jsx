@@ -744,6 +744,7 @@ export default function App() {
               keyHash,
               clientId: clientIdRef.current,
               isCreating,
+              isReconnect,
               displayName: cleanName,
               mode: rMode,
               locked: rLock,
@@ -768,6 +769,15 @@ export default function App() {
 
           if (msg.type === 'joined') {
             setIsJoining(false)
+            const peerIdChanged =
+              localPeerIdRef.current && localPeerIdRef.current !== msg.peerId
+            if (peerIdChanged) {
+              for (const session of sessionsRef.current.values()) {
+                session.close()
+              }
+              sessionsRef.current.clear()
+              setPeers({})
+            }
             localPeerIdRef.current = msg.peerId
             setIsHost(Boolean(msg.isHost))
             setRoomLocked(Boolean(msg.locked))
@@ -844,8 +854,11 @@ export default function App() {
 
           if (msg.type === 'error') {
             setIsJoining(false)
-            setJoinError(msg.message || 'Unable to join room.')
-            teardownRoom(true)
+            const fatalCodes = new Set(['REMOVED', 'DENIED', 'INVALID_KEY', 'ROOM_FULL', 'BAD_REQUEST'])
+            if (fatalCodes.has(msg.code) || (msg.code === 'NOT_STARTED' && !isReconnect)) {
+              setJoinError(msg.message || 'Unable to join room.')
+              teardownRoom(true)
+            }
           }
         }
 
@@ -924,7 +937,7 @@ export default function App() {
 
   // Auto-restore room if mobile OS reloaded the tab while user switched apps
   useEffect(() => {
-    if (savedRoom?.roomId && !hasInviteLink) {
+    if (savedRoom?.roomId && (!hasInviteLink || savedRoom.roomId === initialRoomId)) {
       intentionalLeaveRef.current = false
       const params = {
         roomId: savedRoom.roomId,
