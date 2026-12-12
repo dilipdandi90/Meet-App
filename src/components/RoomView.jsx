@@ -21,6 +21,7 @@ import {
   Play,
   Unlock,
   User,
+  UserX,
   Video,
   VideoOff,
   Volume2,
@@ -107,6 +108,7 @@ export default function RoomView({
   knocks,
   onApproveKnock,
   onDenyKnock,
+  onRemovePeer,
   peers,
   localCamStream,
   localShareStream,
@@ -533,6 +535,17 @@ export default function RoomView({
                           borderColor: peerPalette.cardBorder,
                         }}
                       >
+                        {isHost && (
+                          <button
+                            type="button"
+                            className="tile-remove-btn"
+                            onClick={() => onRemovePeer?.(peer.peerId)}
+                            aria-label={`Remove ${peer.displayName}`}
+                            title={`Remove ${peer.displayName}`}
+                          >
+                            <UserX size={14} />
+                          </button>
+                        )}
                         {peer.camStream && peer.meta?.camEnabled !== false ? (
                           <StreamVideo stream={peer.camStream} muted className="tile-video" />
                         ) : (
@@ -748,6 +761,32 @@ export default function RoomView({
                       {roomLocked ? 'Unlock room' : 'Lock room'}
                     </span>
                   </button>
+                )}
+
+                {isHost && peerList.length > 0 && (
+                  <div className="popover-section">
+                    <div className="popover-heading">People</div>
+                    <div className="popover-list">
+                      {peerList.map((peer) => (
+                        <div key={`m-${peer.peerId}`} className="popover-person-row">
+                          <span className="popover-person-name">{peer.displayName}</span>
+                          <button
+                            type="button"
+                            className="popover-remove-btn"
+                            onClick={() => {
+                              onRemovePeer?.(peer.peerId)
+                              setShowMoreMenu(false)
+                            }}
+                            aria-label={`Remove ${peer.displayName}`}
+                            title={`Remove ${peer.displayName}`}
+                          >
+                            <UserX size={13} />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 <div className="popover-section">

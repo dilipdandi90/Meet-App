@@ -326,6 +326,26 @@ export function attachSignalingServer(httpServer) {
         return
       }
 
+      if (msg.type === 'remove-peer' && room.hostPeerId === peerId) {
+        const targetId = String(msg.targetPeerId || '')
+        if (!targetId || targetId === peerId) return
+        const targetPeer = room.peers.get(targetId)
+        if (!targetPeer) return
+
+        room.peers.delete(targetId)
+        if (targetPeer.clientId) {
+          room.admittedClients.delete(targetPeer.clientId)
+        }
+        targetPeer.ws._meta.roomId = null
+        sendJson(targetPeer.ws, {
+          type: 'error',
+          code: 'REMOVED',
+          message: 'You were removed from the room by the host.',
+        })
+        broadcastToRoom(room, { type: 'peer-left', peerId: targetId })
+        return
+      }
+
       if (msg.type === 'leave') {
         cleanupPeer(ws, true)
         ws._meta.roomId = null

@@ -1102,6 +1102,21 @@ export default function App() {
     wsRef.current?.send(JSON.stringify({ type: 'deny-knock', targetPeerId: peerId }))
   }
 
+  const handleRemovePeer = (peerId) => {
+    if (!isHost || !peerId) return
+    wsRef.current?.send(JSON.stringify({ type: 'remove-peer', targetPeerId: peerId }))
+    const session = sessionsRef.current.get(peerId)
+    if (session) {
+      session.close()
+      sessionsRef.current.delete(peerId)
+    }
+    setPeers((prev) => {
+      const next = { ...prev }
+      delete next[peerId]
+      return next
+    })
+  }
+
   const activeDecoyKind =
     STEALTH_PRESETS.find((p) => p.id === stealthPreset)?.decoyKind || 'spreadsheet'
   const inviteUrl = roomId && resolvedShareOrigin ? buildInviteUrl(roomId, resolvedShareOrigin) : ''
@@ -1188,6 +1203,7 @@ export default function App() {
           knocks={knocks}
           onApproveKnock={handleApproveKnock}
           onDenyKnock={handleDenyKnock}
+          onRemovePeer={handleRemovePeer}
           peers={peers}
           localCamStream={localCamStream}
           localShareStream={localShareStream}

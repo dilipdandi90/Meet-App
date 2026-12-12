@@ -439,6 +439,31 @@ export class CloudRoomSocket {
       return
     }
 
+    if (msg.type === 'remove-peer' && this._isHost && this._room) {
+      const targetId = String(msg.targetPeerId || '')
+      if (!targetId || targetId === this.peerId) return
+      const targetPeer = this._room.peers.get(targetId)
+      if (!targetPeer) return
+
+      this._room.peers.delete(targetId)
+      if (targetPeer.clientId) {
+        this._room.admittedClients.delete(targetPeer.clientId)
+      }
+      this._publish(`to/${targetId}`, {
+        type: 'error',
+        code: 'REMOVED',
+        message: 'You were removed from the room by the host.',
+      })
+      this._publish('broadcast', {
+        type: 'peer-left',
+        peerId: targetId,
+        clientId: targetPeer.clientId,
+        explicit: true,
+      })
+      this._emitMessage({ type: 'peer-left', peerId: targetId })
+      return
+    }
+
     if (msg.type === 'leave') {
       if (this._isHost) {
         this._publish('host', { hostPeerId: this.peerId, active: false }, true)
