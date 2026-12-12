@@ -11,6 +11,7 @@ import {
   sha256Hex,
 } from './lib/crypto'
 import { applyTabDisguise, STEALTH_PRESETS } from './lib/stealth'
+import { createSignalingConnection } from './lib/signalingClient'
 import {
   captureScreenStream,
   createAudioMeter,
@@ -727,8 +728,11 @@ export default function App() {
 
       try {
         const keyHash = await sha256Hex(rId)
-        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        const ws = new WebSocket(`${wsProto}//${window.location.host}/ws`)
+        const ws = await createSignalingConnection()
+        if (intentionalLeaveRef.current) {
+          ws.close()
+          return
+        }
         wsRef.current = ws
 
         ws.onopen = () => {
@@ -848,6 +852,7 @@ export default function App() {
         ws.onerror = () => {
           if (!isReconnect) {
             setIsJoining(false)
+            setJoinError('Could not reach the room service. Please check your connection and try again.')
           }
         }
 
