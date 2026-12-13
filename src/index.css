@@ -495,7 +495,7 @@ button {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 20px;
 }
 
 .circle-media-btn {
@@ -919,7 +919,7 @@ button {
   bottom: 14px;
   right: 14px;
   display: flex;
-  gap: 8px;
+  gap: 12px;
   z-index: 15;
 }
 
@@ -1400,9 +1400,9 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 18px;
   flex-wrap: wrap;
-  padding: 10px 16px;
+  padding: 12px 22px;
   border-radius: 999px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1411,16 +1411,16 @@ button {
 
 .dock-divider {
   width: 1px;
-  height: 22px;
+  height: 24px;
   background: var(--border);
   margin: 0 4px;
 }
 
 @media (max-width: 560px) {
   .dock-pill {
-    border-radius: 18px;
-    padding: 10px 12px;
-    gap: 10px;
+    border-radius: 20px;
+    padding: 10px 16px;
+    gap: 14px;
   }
   .dock-divider {
     display: none;
@@ -1429,8 +1429,8 @@ button {
 
 .dock-icon-btn {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -1485,7 +1485,7 @@ button {
 }
 
 .dock-icon-btn.is-leave {
-  width: 52px;
+  width: 56px;
   background: var(--danger);
   border-color: transparent;
   color: #FFFFFF;
