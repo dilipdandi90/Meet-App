@@ -294,19 +294,6 @@ export default function RoomView({
             <span>{copied ? 'Copied' : 'Invite'}</span>
           </motion.button>
         </div>
-
-        <div className="room-right-actions">
-          <motion.button
-            type="button"
-            className="top-action-pill"
-            onClick={onActivateDecoy}
-            aria-label="Hide screen"
-            title="Hide screen (Double Esc or Alt+D)"
-            whileTap={{ scale: 0.92 }}
-          >
-            <EyeOff size={15} />
-          </motion.button>
-        </div>
       </header>
 
       {/* Incoming Join Requests */}
@@ -814,15 +801,6 @@ export default function RoomView({
           <span className="dock-divider" aria-hidden="true" />
 
           <SpringIconButton
-            className="dock-icon-btn"
-            onClick={onActivateDecoy}
-            ariaLabel="Hide screen"
-            title="Hide screen (Double Esc)"
-          >
-            <EyeOff size={19} />
-          </SpringIconButton>
-
-          <SpringIconButton
             className={`dock-icon-btn ${chatOpen ? 'is-active' : ''}`}
             onClick={() => setChatOpen((v) => !v)}
             ariaLabel="Chat"
@@ -885,6 +863,20 @@ export default function RoomView({
                       ))}
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    className="popover-row-btn"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      onActivateDecoy()
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <EyeOff size={15} />
+                      <span>Hide screen (Double Esc)</span>
+                    </span>
+                  </button>
 
                   <button
                     type="button"

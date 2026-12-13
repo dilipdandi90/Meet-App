@@ -495,7 +495,7 @@ button {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 
 .circle-media-btn {
@@ -1400,9 +1400,9 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 10px 16px;
   border-radius: 999px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1413,14 +1413,14 @@ button {
   width: 1px;
   height: 22px;
   background: var(--border);
-  margin: 0 2px;
+  margin: 0 4px;
 }
 
 @media (max-width: 560px) {
   .dock-pill {
     border-radius: 18px;
-    padding: 8px;
-    gap: 6px;
+    padding: 10px 12px;
+    gap: 10px;
   }
   .dock-divider {
     display: none;
