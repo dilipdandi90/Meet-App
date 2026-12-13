@@ -1,10 +1,10 @@
 import { useRef } from 'react'
 import { motion } from 'motion/react'
-import { SPRINGS } from '../lib/springs'
+import { EASE_SMOOTH } from '../lib/springs'
 
 /**
  * ReactBits-inspired SpotlightCard + Motion FLIP layout card.
- * Smoothly animates enter/exit and grid resize/reflow when participants join or leave,
+ * Smoothly animates enter/exit and position reflow without stretching video or avatars,
  * while rendering a lightweight CSS-var radial spotlight on pointer hover.
  */
 export function SpotlightParticipantCard({
@@ -26,17 +26,16 @@ export function SpotlightParticipantCard({
   return (
     <motion.div
       ref={cardRef}
-      layout
+      layout="position"
       layoutId={layoutId}
       onPointerMove={handlePointerMove}
-      initial={{ opacity: 0, scale: 0.88, y: 14 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.84, y: 10 }}
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.95 }}
       transition={{
-        layout: SPRINGS.card,
-        opacity: { duration: 0.22 },
-        scale: SPRINGS.card,
-        y: SPRINGS.card,
+        layout: { duration: 0.28, ease: EASE_SMOOTH },
+        opacity: { duration: 0.2, ease: 'easeOut' },
+        scale: { duration: 0.24, ease: EASE_SMOOTH },
       }}
       className={`spotlight-card ${className}`}
       style={style}
@@ -66,9 +65,9 @@ export function SpringIconButton({
       aria-label={ariaLabel}
       title={title}
       disabled={disabled}
-      whileHover={disabled ? undefined : { y: -2, scale: 1.06 }}
-      whileTap={disabled ? undefined : { scale: 0.91 }}
-      transition={SPRINGS.snappy}
+      whileHover={disabled ? undefined : { y: -1.5, scale: 1.05 }}
+      whileTap={disabled ? undefined : { scale: 0.92 }}
+      transition={{ duration: 0.15, ease: EASE_SMOOTH }}
     >
       {children}
     </motion.button>

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
-  Check,
   ChevronDown,
-  Copy,
   EyeOff,
   Lock,
   Mic,
   MicOff,
-  RefreshCw,
+  Moon,
+  Sun,
   User,
   Users,
   Video,
@@ -16,13 +15,12 @@ import {
 } from 'lucide-react'
 import { STEALTH_PRESETS } from '../lib/stealth'
 import { getUserCardPalette } from '../lib/palette'
-import { buildInviteUrl, generateRoomId, parseRoomIdFromInput } from '../lib/crypto'
+import { generateRoomId, parseRoomIdFromInput } from '../lib/crypto'
 import { SPRINGS } from '../lib/springs'
 
 export default function Lobby({
   hasInviteLink,
   initialRoomId,
-  shareOrigin,
   displayName,
   setDisplayName,
   roomMode,
@@ -46,11 +44,12 @@ export default function Lobby({
   onJoinRoom,
   joinError,
   isJoining,
+  theme = 'light',
+  onToggleTheme,
 }) {
   const [tab, setTab] = useState(hasInviteLink ? 'join' : 'create')
-  const [createRoomId, setCreateRoomId] = useState(() => generateRoomId())
+  const [createRoomId] = useState(() => generateRoomId())
   const [joinLinkInput, setJoinLinkInput] = useState(initialRoomId || '')
-  const [copied, setCopied] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const videoRef = useRef(null)
 
@@ -63,19 +62,6 @@ export default function Lobby({
       el.srcObject = null
     }
   }, [previewStream, preCamOn])
-
-  const inviteUrl = shareOrigin ? buildInviteUrl(createRoomId, shareOrigin) : ''
-
-  const handleCopyInvite = async () => {
-    if (!inviteUrl) return
-    try {
-      await navigator.clipboard.writeText(inviteUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Ignore
-    }
-  }
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -121,17 +107,31 @@ export default function Lobby({
           <span className="brand-wordmark">Velvet</span>
         </div>
 
-        <motion.button
-          type="button"
-          className="stealth-link-btn"
-          onClick={() => setShowAdvanced((v) => !v)}
-          title="Change how this browser tab appears"
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.96 }}
-        >
-          <EyeOff size={14} />
-          <span>Tab: {activeTabLabel}</span>
-        </motion.button>
+        <div className="lobby-header-actions">
+          <motion.button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.94 }}
+          >
+            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </motion.button>
+
+          <motion.button
+            type="button"
+            className="stealth-link-btn"
+            onClick={() => setShowAdvanced((v) => !v)}
+            title="Change how this browser tab appears"
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.96 }}
+          >
+            <EyeOff size={14} />
+            <span>Tab: {activeTabLabel}</span>
+          </motion.button>
+        </div>
       </motion.header>
 
       <main className="lobby-grid">
@@ -266,70 +266,40 @@ export default function Lobby({
             />
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
-            {tab === 'create' ? (
-              <motion.div
-                key="create-tab"
-                className="simple-invite-row"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16 }}
-              >
-                <motion.button
-                  type="button"
-                  className="copy-link-wide"
-                  onClick={handleCopyInvite}
-                  disabled={!inviteUrl}
-                  whileTap={{ scale: 0.98 }}
+          <AnimatePresence initial={false}>
+            {tab === 'join' &&
+              (hasInviteLink ? (
+                <motion.div
+                  key="join-ready"
+                  className="invite-ready-pill"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  {copied ? <Check size={15} /> : <Copy size={15} />}
-                  <span>{copied ? 'Link copied' : 'Copy invite link'}</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  className="ghost-icon-btn"
-                  onClick={() => setCreateRoomId(generateRoomId())}
-                  aria-label="New link"
-                  title="New link"
-                  whileTap={{ rotate: 90, scale: 0.92 }}
-                  transition={SPRINGS.snappy}
+                  <Lock size={14} />
+                  <span>Ready to ask to join</span>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="join-input"
+                  className="field-group"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <RefreshCw size={15} />
-                </motion.button>
-              </motion.div>
-            ) : hasInviteLink ? (
-              <motion.div
-                key="join-ready"
-                className="invite-ready-pill"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16 }}
-              >
-                <Lock size={14} />
-                <span>Ready to ask to join</span>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="join-input"
-                className="field-group"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16 }}
-              >
-                <label htmlFor="room-link">Invite link</label>
-                <input
-                  id="room-link"
-                  type="text"
-                  value={joinLinkInput}
-                  onChange={(e) => setJoinLinkInput(e.target.value)}
-                  placeholder="Paste invite link"
-                  required
-                />
-              </motion.div>
-            )}
+                  <label htmlFor="room-link">Invite link</label>
+                  <input
+                    id="room-link"
+                    type="text"
+                    value={joinLinkInput}
+                    onChange={(e) => setJoinLinkInput(e.target.value)}
+                    placeholder="Paste invite link"
+                    required
+                  />
+                </motion.div>
+              ))}
           </AnimatePresence>
 
           <div className="accordion-box">

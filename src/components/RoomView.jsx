@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   Check,
+  ChevronDown,
   Copy,
   Eye,
   EyeOff,
   FileVideo,
+  Headphones,
   Heart,
   Lock,
   LockOpen,
@@ -16,10 +18,12 @@ import {
   Minimize2,
   Monitor,
   MonitorOff,
+  Moon,
   MoreHorizontal,
   Pause,
   PhoneOff,
   Play,
+  Sun,
   Unlock,
   User,
   UserX,
@@ -32,13 +36,19 @@ import {
 import { STEALTH_PRESETS } from '../lib/stealth'
 import { getUserCardPalette } from '../lib/palette'
 import WhisperDrawer from './WhisperDrawer'
-import { SPRINGS } from '../lib/springs'
+import { SPRINGS, useCompactDrawer } from '../lib/springs'
 import {
   SpotlightParticipantCard,
   SpringIconButton,
 } from './MotionPrimitives'
 
-function StreamVideo({ stream, muted = false, className = '', mirror = false }) {
+function StreamVideo({
+  stream,
+  muted = false,
+  sinkId = 'default',
+  className = '',
+  mirror = false,
+}) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -58,6 +68,12 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
     el.muted = muted
     el.volume = 1
   }, [muted])
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof el.setSinkId !== 'function') return
+    el.setSinkId(sinkId || 'default').catch(() => {})
+  }, [sinkId, stream])
 
   return (
     <video
@@ -72,7 +88,7 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
   )
 }
 
-function StreamAudio({ stream, muted = false }) {
+function StreamAudio({ stream, muted = false, sinkId = 'default' }) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -93,7 +109,77 @@ function StreamAudio({ stream, muted = false }) {
     el.volume = 1
   }, [muted])
 
-  return <audio ref={ref} autoPlay playsInline />
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof el.setSinkId !== 'function') return
+    el.setSinkId(sinkId || 'default').catch(() => {})
+  }, [sinkId, stream])
+
+  return <audio ref={ref} autoPlay playsInline muted={muted} />
+}
+
+function CustomDropdown({
+  label,
+  icon,
+  value,
+  options,
+  isOpen,
+  onToggle,
+  onChange,
+}) {
+  const selected = options.find((o) => o.deviceId === value) || options[0]
+
+  return (
+    <div className="custom-dropdown">
+      <span className="popover-select-label">
+        {icon}
+        <span>{label}</span>
+      </span>
+      <button
+        type="button"
+        className={`custom-dropdown-trigger ${isOpen ? 'is-open' : ''}`}
+        aria-expanded={isOpen}
+        onClick={onToggle}
+      >
+        <span className="custom-dropdown-value">{selected?.label || 'System default'}</span>
+        <ChevronDown
+          size={14}
+          className={`custom-dropdown-chevron ${isOpen ? 'is-open' : ''}`}
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            className="custom-dropdown-menu"
+            role="listbox"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+          >
+            <div className="custom-dropdown-list">
+              {options.map((opt) => {
+                const active = opt.deviceId === value
+                return (
+                  <button
+                    key={opt.deviceId}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={`custom-dropdown-item ${active ? 'is-selected' : ''}`}
+                    onClick={() => onChange(opt.deviceId)}
+                  >
+                    <span className="custom-dropdown-item-text">{opt.label}</span>
+                    {active && <Check size={13} className="custom-dropdown-check" />}
+                  </button>
+                )
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
 }
 
 function formatDuration(sec) {
@@ -153,15 +239,37 @@ export default function RoomView({
   callSeconds,
   shareError,
   clearShareError,
+  supportsSinkSelection = false,
+  audioOutputs = [],
+  audioInputs = [],
+  selectedOutputId = 'default',
+  onSelectOutput,
+  selectedInputId = 'default',
+  onSelectInput,
+  autoMuteOnUnplug = true,
+  onToggleAutoMuteOnUnplug,
+  safetyMuted = false,
+  onUnmuteSafety,
+  audioNotice = '',
+  clearAudioNotice,
+  theme = 'light',
+  onToggleTheme,
 }) {
   const [copied, setCopied] = useState(false)
   const [showPip, setShowPip] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
+  const [openAudioDropdown, setOpenAudioDropdown] = useState(null)
   const [hudVisible, setHudVisible] = useState(false)
+  const [dismissedKnockIds, setDismissedKnockIds] = useState(() => new Set())
+  const [requestsOpenOverride, setRequestsOpenOverride] = useState(false)
+  const isCompactDrawer = useCompactDrawer()
   const stageRef = useRef(null)
   const fileInputRef = useRef(null)
   const hudTimerRef = useRef(null)
+
+  const hasUndismissedKnock = knocks.some((k) => !dismissedKnockIds.has(k.peerId))
+  const requestsDrawerOpen = knocks.length > 0 && (requestsOpenOverride || hasUndismissedKnock)
 
   const peerList = Object.values(peers)
   const remoteSharingPeer = peerList.find((p) => p.shareStream)
@@ -249,7 +357,12 @@ export default function RoomView({
     >
       {peerList.map((peer) =>
         peer.camStream ? (
-          <StreamAudio key={`audio-${peer.peerId}`} stream={peer.camStream} />
+          <StreamAudio
+            key={`audio-${peer.peerId}`}
+            stream={peer.camStream}
+            muted={safetyMuted}
+            sinkId={selectedOutputId}
+          />
         ) : null,
       )}
 
@@ -273,81 +386,49 @@ export default function RoomView({
             <span className="timer-num">{formatDuration(callSeconds)}</span>
           </div>
 
-          <motion.button
-            type="button"
-            className="top-action-pill"
-            onClick={copyLink}
-            aria-label="Copy invite link"
-            title="Copy invite link"
-            whileTap={{ scale: 0.94 }}
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.span
-                key={copied ? 'check' : 'copy'}
-                initial={{ scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.7, opacity: 0 }}
-                transition={{ duration: 0.14 }}
-                style={{ display: 'inline-flex' }}
-              >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-              </motion.span>
-            </AnimatePresence>
-            <span>{copied ? 'Copied' : 'Invite'}</span>
-          </motion.button>
-        </div>
-      </header>
-
-      {/* Incoming Join Requests */}
-      <AnimatePresence>
-        {knocks.length > 0 && (
-          <motion.div
-            className="knock-banner-stack"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={SPRINGS.snappy}
-          >
-            <AnimatePresence>
-              {knocks.map((k) => (
-                <motion.div
-                  key={k.peerId}
-                  className="knock-banner"
-                  initial={{ opacity: 0, y: -14, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.96 }}
-                  transition={SPRINGS.snappy}
+          {isHost && (
+            <motion.button
+              type="button"
+              className="top-action-pill"
+              onClick={copyLink}
+              aria-label="Copy invite link"
+              title="Copy invite link"
+              whileTap={{ scale: 0.94 }}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={copied ? 'check' : 'copy'}
+                  initial={{ scale: 0.7, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.7, opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  style={{ display: 'inline-flex' }}
                 >
-                  <div className="knock-text">
-                    <LockOpen size={15} />
-                    <span>
-                      <strong>{k.displayName}</strong> wants to join
-                    </span>
-                  </div>
-                  <div className="knock-actions">
-                    <motion.button
-                      type="button"
-                      className="knock-approve"
-                      onClick={() => onApproveKnock(k.peerId)}
-                      whileTap={{ scale: 0.94 }}
-                    >
-                      Admit
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className="knock-deny"
-                      onClick={() => onDenyKnock(k.peerId)}
-                      whileTap={{ scale: 0.94 }}
-                    >
-                      Decline
-                    </motion.button>
-                  </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                </motion.span>
+              </AnimatePresence>
+              <span>{copied ? 'Copied' : 'Invite'}</span>
+            </motion.button>
+          )}
+        </div>
+
+        <AnimatePresence>
+          {knocks.length > 0 && !requestsDrawerOpen && (
+            <motion.button
+              type="button"
+              className="top-requests-pill"
+              onClick={() => setRequestsOpenOverride(true)}
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              whileTap={{ scale: 0.94 }}
+            >
+              <LockOpen size={14} />
+              <span>{knocks.length} waiting</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </header>
 
       <AnimatePresence>
         {shareError && (
@@ -362,6 +443,44 @@ export default function RoomView({
             <button type="button" onClick={clearShareError} aria-label="Dismiss">
               <X size={14} />
             </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {(audioNotice || safetyMuted) && (
+          <motion.div
+            className={`audio-notice-toast ${safetyMuted ? 'is-muted-alert' : ''}`}
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={SPRINGS.snappy}
+          >
+            <span className="audio-notice-text">
+              <Headphones size={14} />
+              <span>{audioNotice || 'Headphones disconnected — sound muted'}</span>
+            </span>
+            <div className="audio-notice-actions">
+              {safetyMuted && (
+                <button
+                  type="button"
+                  className="unmute-mini-btn"
+                  onClick={onUnmuteSafety}
+                >
+                  Unmute
+                </button>
+              )}
+              {audioNotice && (
+                <button
+                  type="button"
+                  className="audio-notice-close"
+                  onClick={clearAudioNotice}
+                  aria-label="Dismiss"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -400,10 +519,10 @@ export default function RoomView({
               <motion.div
                 key="theater-stage"
                 className="theater-stage"
-                initial={{ opacity: 0, scale: 0.985 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.985 }}
-                transition={{ duration: 0.22 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
                 onClick={() => {
                   if (hudVisible) {
                     setHudVisible(false)
@@ -415,7 +534,8 @@ export default function RoomView({
               >
                 <StreamVideo
                   stream={activeShareStream}
-                  muted={isLocalSharer || movieMuted}
+                  muted={isLocalSharer || movieMuted || safetyMuted}
+                  sinkId={selectedOutputId}
                   className="stage-video"
                 />
 
@@ -509,7 +629,7 @@ export default function RoomView({
                       transition={SPRINGS.card}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <AnimatePresence mode="popLayout">
+                      <AnimatePresence initial={false}>
                         {peerList.map((peer) => {
                           const pPalette = getUserCardPalette(
                             peer.displayName || peer.peerId,
@@ -518,11 +638,11 @@ export default function RoomView({
                           return (
                             <motion.div
                               key={peer.peerId}
-                              layout
+                              layout="position"
                               className="pip-card"
-                              initial={{ opacity: 0, scale: 0.85 }}
+                              initial={{ opacity: 0, scale: 0.92 }}
                               animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.85 }}
+                              exit={{ opacity: 0, scale: 0.92 }}
                               transition={SPRINGS.card}
                             >
                               {peer.camStream && peer.meta?.camEnabled !== false ? (
@@ -593,14 +713,14 @@ export default function RoomView({
               <motion.div
                 key="idle-stage"
                 className="idle-stage"
-                initial={{ opacity: 0, scale: 0.985 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.985 }}
-                transition={{ duration: 0.2 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <LayoutGroup id="room-participant-grid">
                   <div className={`video-grid ${gridColsClass}`}>
-                    <AnimatePresence mode="popLayout">
+                    <AnimatePresence initial={false}>
                       <SpotlightParticipantCard
                         key="self-card"
                         layoutId="card-self"
@@ -614,11 +734,8 @@ export default function RoomView({
                           <StreamVideo stream={localCamStream} muted mirror className="tile-video" />
                         ) : (
                           <div className="tile-avatar-wrap">
-                            <motion.div
+                            <div
                               className="tile-avatar"
-                              initial={{ scale: 0.9 }}
-                              animate={{ scale: 1 }}
-                              transition={SPRINGS.pop}
                               style={{
                                 background: selfPalette.avatarBg,
                                 borderColor: selfPalette.cardBorder,
@@ -626,7 +743,7 @@ export default function RoomView({
                               }}
                             >
                               {selfInitial || <User size={28} />}
-                            </motion.div>
+                            </div>
                           </div>
                         )}
                         <div className="tile-footer">
@@ -650,16 +767,18 @@ export default function RoomView({
                           className="participant-card waiting-card"
                         >
                           <div className="waiting-inner">
-                            <motion.button
-                              type="button"
-                              className="copy-invite-cta"
-                              onClick={copyLink}
-                              whileHover={{ y: -1 }}
-                              whileTap={{ scale: 0.96 }}
-                            >
-                              {copied ? <Check size={15} /> : <Copy size={15} />}
-                              <span>{copied ? 'Link copied' : 'Copy invite link'}</span>
-                            </motion.button>
+                            {isHost && (
+                              <motion.button
+                                type="button"
+                                className="copy-invite-cta"
+                                onClick={copyLink}
+                                whileHover={{ y: -1 }}
+                                whileTap={{ scale: 0.96 }}
+                              >
+                                {copied ? <Check size={15} /> : <Copy size={15} />}
+                                <span>{copied ? 'Link copied' : 'Copy invite link'}</span>
+                              </motion.button>
+                            )}
                             <p>Waiting for someone to join</p>
                           </div>
                         </SpotlightParticipantCard>
@@ -700,11 +819,8 @@ export default function RoomView({
                                 />
                               ) : (
                                 <div className="tile-avatar-wrap">
-                                  <motion.div
+                                  <div
                                     className="tile-avatar"
-                                    initial={{ scale: 0.88 }}
-                                    animate={{ scale: 1 }}
-                                    transition={SPRINGS.pop}
                                     style={{
                                       background: peerPalette.avatarBg,
                                       borderColor: peerPalette.cardBorder,
@@ -712,7 +828,7 @@ export default function RoomView({
                                     }}
                                   >
                                     {peer.displayName.charAt(0).toUpperCase()}
-                                  </motion.div>
+                                  </div>
                                 </div>
                               )}
                               <div className="tile-footer">
@@ -750,6 +866,94 @@ export default function RoomView({
           onSendReaction={onSendReaction}
           onClose={() => setChatOpen(false)}
         />
+
+        {/* Slide-over Join Requests Drawer */}
+        <AnimatePresence>
+          {requestsDrawerOpen && (
+            <motion.aside
+              className="requests-drawer"
+              aria-label="Join requests"
+              initial={isCompactDrawer ? { opacity: 0, x: '100%' } : { width: 0, opacity: 0.5 }}
+              animate={isCompactDrawer ? { opacity: 1, x: 0 } : { width: 316, opacity: 1 }}
+              exit={isCompactDrawer ? { opacity: 0, x: '100%' } : { width: 0, opacity: 0.4 }}
+              transition={SPRINGS.drawer}
+            >
+              <div className="drawer-inner requests-drawer-inner">
+                <div className="requests-drawer-header">
+                  <div className="requests-drawer-title">
+                    <LockOpen size={15} />
+                    <span>Join requests ({knocks.length})</span>
+                  </div>
+                  <motion.button
+                    type="button"
+                    className="icon-btn-sm"
+                    onClick={() => {
+                      setDismissedKnockIds(new Set(knocks.map((k) => k.peerId)))
+                      setRequestsOpenOverride(false)
+                    }}
+                    aria-label="Minimize requests"
+                    whileTap={{ scale: 0.88 }}
+                  >
+                    <X size={16} />
+                  </motion.button>
+                </div>
+
+                <div className="requests-drawer-list">
+                  <AnimatePresence initial={false}>
+                    {knocks.map((k, idx) => {
+                      const pPal = getUserCardPalette(k.displayName || k.peerId, idx)
+                      return (
+                        <motion.div
+                          key={k.peerId}
+                          layout="position"
+                          className="request-person-card"
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, x: 20 }}
+                          transition={SPRINGS.gentle}
+                        >
+                          <div className="request-person-info">
+                            <span
+                              className="request-avatar"
+                              style={{
+                                background: pPal.avatarBg,
+                                color: pPal.avatarInk,
+                              }}
+                            >
+                              {k.displayName.charAt(0).toUpperCase()}
+                            </span>
+                            <div>
+                              <div className="request-name">{k.displayName}</div>
+                              <div className="request-sub">Wants to join</div>
+                            </div>
+                          </div>
+                          <div className="request-person-actions">
+                            <motion.button
+                              type="button"
+                              className="knock-deny"
+                              onClick={() => onDenyKnock(k.peerId)}
+                              whileTap={{ scale: 0.94 }}
+                            >
+                              Decline
+                            </motion.button>
+                            <motion.button
+                              type="button"
+                              className="knock-approve"
+                              onClick={() => onApproveKnock(k.peerId)}
+                              whileTap={{ scale: 0.94 }}
+                            >
+                              Admit
+                            </motion.button>
+                          </div>
+                        </motion.div>
+                      )
+                    })}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Clean Icon-Only Control Dock */}
@@ -827,7 +1031,10 @@ export default function RoomView({
           <div className="more-menu-wrap">
             <SpringIconButton
               className={`dock-icon-btn ${showMoreMenu ? 'is-active' : ''}`}
-              onClick={() => setShowMoreMenu((v) => !v)}
+              onClick={() => {
+                setShowMoreMenu((v) => !v)
+                setOpenAudioDropdown(null)
+              }}
               ariaLabel="More options"
               title="More options"
             >
@@ -838,10 +1045,11 @@ export default function RoomView({
               {showMoreMenu && (
                 <motion.div
                   className="more-popover"
-                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  style={{ transformOrigin: 'bottom right' }}
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                  transition={SPRINGS.snappy}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={SPRINGS.gentle}
                 >
                   <div className="popover-section">
                     <div className="popover-heading">Share mode</div>
@@ -968,6 +1176,86 @@ export default function RoomView({
                       </div>
                     </div>
                   )}
+
+                  <div className="popover-section">
+                    <div className="popover-heading">Sound &amp; headphones</div>
+                    {supportsSinkSelection && audioOutputs.length > 0 && (
+                      <CustomDropdown
+                        label="Output"
+                        icon={<Headphones size={13} />}
+                        value={selectedOutputId}
+                        options={audioOutputs}
+                        isOpen={openAudioDropdown === 'output'}
+                        onToggle={() =>
+                          setOpenAudioDropdown((cur) => (cur === 'output' ? null : 'output'))
+                        }
+                        onChange={(id) => {
+                          onSelectOutput?.(id)
+                          setOpenAudioDropdown(null)
+                        }}
+                      />
+                    )}
+
+                    {audioInputs.length > 1 && (
+                      <CustomDropdown
+                        label="Mic"
+                        icon={<Mic size={13} />}
+                        value={selectedInputId}
+                        options={audioInputs}
+                        isOpen={openAudioDropdown === 'mic'}
+                        onToggle={() =>
+                          setOpenAudioDropdown((cur) => (cur === 'mic' ? null : 'mic'))
+                        }
+                        onChange={(id) => {
+                          onSelectInput?.(id)
+                          setOpenAudioDropdown(null)
+                        }}
+                      />
+                    )}
+
+                    <button
+                      type="button"
+                      className={`popover-row-btn ${autoMuteOnUnplug ? 'is-active' : ''}`}
+                      onClick={() => onToggleAutoMuteOnUnplug?.()}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <Headphones size={15} />
+                        <span>Mute if headphones unplug</span>
+                      </span>
+                      {autoMuteOnUnplug && <Check size={14} />}
+                    </button>
+
+                    {safetyMuted && (
+                      <button
+                        type="button"
+                        className="popover-row-btn"
+                        onClick={() => {
+                          onUnmuteSafety?.()
+                          setShowMoreMenu(false)
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <Volume2 size={15} />
+                          <span>Unmute sound</span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="popover-section">
+                    <div className="popover-heading">Appearance</div>
+                    <button
+                      type="button"
+                      className={`popover-row-btn ${theme === 'dark' ? 'is-active' : ''}`}
+                      onClick={() => onToggleTheme?.()}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        {theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
+                        <span>Dark theme</span>
+                      </span>
+                      {theme === 'dark' && <Check size={14} />}
+                    </button>
+                  </div>
 
                   <div className="popover-section">
                     <div className="popover-heading">Browser tab</div>

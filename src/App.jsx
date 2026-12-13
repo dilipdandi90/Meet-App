@@ -22,6 +22,41 @@ import {
 
 const SESSION_ROOM_KEY = 'velvet_active_room'
 const SESSION_CLIENT_KEY = 'velvet_client_id'
+const THEME_STORAGE_KEY = 'velvet_theme'
+
+function loadSavedTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
+const HEADPHONE_DEVICE_RE =
+  /headphone|headset|earphone|earbud|airpods|buds|bluetooth|wireless|hands-free|beats|bose|sony|jbl|sennheiser/i
+const HANDS_FREE_RE = /hands-free|ag audio/i
+
+const supportsSinkSelection =
+  typeof HTMLMediaElement !== 'undefined' &&
+  typeof HTMLMediaElement.prototype.setSinkId === 'function'
+
+function normalizeMediaDevices(devices, kind, fallbackPrefix) {
+  const seen = new Set()
+  const list = []
+  let unnamedIdx = 1
+  for (const d of devices) {
+    if (d.kind !== kind || !d.deviceId || seen.has(d.deviceId)) continue
+    seen.add(d.deviceId)
+    const label =
+      d.label?.trim() ||
+      (d.deviceId === 'default'
+        ? 'System default'
+        : d.deviceId === 'communications'
+          ? 'Communications default'
+          : `${fallbackPrefix} ${unnamedIdx++}`)
+    list.push({ deviceId: d.deviceId, label })
+  }
+  return list
+}
 
 function getOrCreateClientId() {
   try {
@@ -102,6 +137,7 @@ export default function App() {
 
   // App phase: 'lobby' | 'waiting' | 'room'
   const [phase, setPhase] = useState('lobby')
+  const [theme, setTheme] = useState(loadSavedTheme)
   const [displayName, setDisplayName] = useState(() => savedRoom?.displayName || '')
   const [roomId, setRoomId] = useState(() => initialRoomId || savedRoom?.roomId || '')
   const [roomMode, setRoomMode] = useState(() => savedRoom?.roomMode || 'couple')
@@ -142,8 +178,15 @@ export default function App() {
   const [camEnabled, setCamEnabled] = useState(false)
   const [shareError, setShareError] = useState('')
 
-  // Decoy silence state (device loudness is controlled by system volume)
+  // Decoy & headphone safety silence state (device loudness is controlled by system volume)
   const [movieMuted, setMovieMuted] = useState(false)
+  const [audioOutputs, setAudioOutputs] = useState([])
+  const [audioInputs, setAudioInputs] = useState([])
+  const [selectedOutputId, setSelectedOutputId] = useState('default')
+  const [selectedInputId, setSelectedInputId] = useState('default')
+  const [autoMuteOnUnplug, setAutoMuteOnUnplug] = useState(true)
+  const [safetyMuted, setSafetyMuted] = useState(false)
+  const [audioNotice, setAudioNotice] = useState('')
 
   // Local movie file state
   const [localMovieState, setLocalMovieState] = useState({
@@ -179,7 +222,26 @@ export default function App() {
   const activeJoinParamsRef = useRef(null)
   const phaseRef = useRef(phase)
   const chatOpenRef = useRef(chatOpen)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme)
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme])
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  }, [])
   const connectSignalingRef = useRef(null)
+  const knownHeadphoneKeysRef = useRef(new Set())
+  const safetyAutoMutedRef = useRef(false)
+  const autoMuteOnUnplugRef = useRef(autoMuteOnUnplug)
+  const localShareSourceRef = useRef(localShareSource)
+  const selectedInputIdRef = useRef(selectedInputId)
+  const selectedOutputIdRef = useRef(selectedOutputId)
 
   useEffect(() => {
     phaseRef.current = phase
@@ -188,6 +250,22 @@ export default function App() {
   useEffect(() => {
     chatOpenRef.current = chatOpen
   }, [chatOpen])
+
+  useEffect(() => {
+    autoMuteOnUnplugRef.current = autoMuteOnUnplug
+  }, [autoMuteOnUnplug])
+
+  useEffect(() => {
+    localShareSourceRef.current = localShareSource
+  }, [localShareSource])
+
+  useEffect(() => {
+    selectedInputIdRef.current = selectedInputId
+  }, [selectedInputId])
+
+  useEffect(() => {
+    selectedOutputIdRef.current = selectedOutputId
+  }, [selectedOutputId])
 
   // Fetch machine LAN IPs so invite links never fall back to localhost
   useEffect(() => {
@@ -266,6 +344,87 @@ export default function App() {
     [broadcastMeta, shareMode],
   )
 
+  const refreshAudioDevices = useCallback(async (fromDeviceChange = false) => {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      const outputs = normalizeMediaDevices(devices, 'audiooutput', 'Speaker')
+      const inputs = normalizeMediaDevices(devices, 'audioinput', 'Microphone')
+      setAudioOutputs(outputs)
+      setAudioInputs(inputs)
+
+      const currentHpKeys = new Set(
+        devices
+          .filter(
+            (d) =>
+              (d.kind === 'audiooutput' || d.kind === 'audioinput') &&
+              d.deviceId &&
+              HEADPHONE_DEVICE_RE.test(d.label || ''),
+          )
+          .map((d) => `${d.kind}:${d.deviceId}:${d.label}`),
+      )
+
+      const prevHpKeys = knownHeadphoneKeysRef.current
+      knownHeadphoneKeysRef.current = currentHpKeys
+
+      const removedHp = [...prevHpKeys].some((k) => !currentHpKeys.has(k))
+      const addedHeadphoneOutput = outputs.find(
+        (d) =>
+          d.deviceId !== 'default' &&
+          d.deviceId !== 'communications' &&
+          HEADPHONE_DEVICE_RE.test(d.label) &&
+          !HANDS_FREE_RE.test(d.label) &&
+          !prevHpKeys.has(`audiooutput:${d.deviceId}:${d.label}`),
+      )
+
+      if (selectedOutputIdRef.current !== 'default' && !outputs.some((o) => o.deviceId === selectedOutputIdRef.current)) {
+        setSelectedOutputId('default')
+      }
+      if (selectedInputIdRef.current !== 'default' && !inputs.some((i) => i.deviceId === selectedInputIdRef.current)) {
+        setSelectedInputId('default')
+      }
+
+      if (fromDeviceChange) {
+        if (removedHp && currentHpKeys.size === 0 && phaseRef.current === 'room' && autoMuteOnUnplugRef.current) {
+          safetyAutoMutedRef.current = true
+          setSafetyMuted(true)
+          if (localShareSourceRef.current === 'file' && movieSourceRef.current) {
+            movieSourceRef.current.pause()
+          }
+          setAudioNotice('Headphones disconnected — sound muted')
+        } else if (currentHpKeys.size > 0) {
+          if (supportsSinkSelection && addedHeadphoneOutput) {
+            setSelectedOutputId(addedHeadphoneOutput.deviceId)
+          }
+          if (safetyAutoMutedRef.current) {
+            safetyAutoMutedRef.current = false
+            setSafetyMuted(false)
+            setAudioNotice('Headphones connected')
+          } else if (addedHeadphoneOutput && phaseRef.current === 'room') {
+            setAudioNotice(`Switched audio to ${addedHeadphoneOutput.label}`)
+          }
+        }
+      }
+    } catch {
+      // Ignore device enumeration errors on restricted origins
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      refreshAudioDevices(false)
+    }, 0)
+    const md = navigator.mediaDevices
+    const onChange = () => {
+      refreshAudioDevices(true)
+    }
+    md?.addEventListener?.('devicechange', onChange)
+    return () => {
+      clearTimeout(timer)
+      md?.removeEventListener?.('devicechange', onChange)
+    }
+  }, [refreshAudioDevices])
+
   const ensureMediaTracks = useCallback(async ({ wantAudio, wantVideo }) => {
     let stream = localCamStreamRef.current
     if (!stream) {
@@ -283,10 +442,18 @@ export default function App() {
         return false
       }
       try {
+        const audioConstraint = needAudio
+          ? {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              ...(selectedInputIdRef.current && selectedInputIdRef.current !== 'default'
+                ? { deviceId: { exact: selectedInputIdRef.current } }
+                : {}),
+            }
+          : false
         const captured = await navigator.mediaDevices.getUserMedia({
-          audio: needAudio
-            ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-            : false,
+          audio: audioConstraint,
           video: needVideo ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
         })
         for (const track of captured.getTracks()) {
@@ -295,6 +462,7 @@ export default function App() {
         setMediaError('')
         setLocalCamStream(new MediaStream(stream.getTracks()))
         localCamStreamRef.current = stream
+        refreshAudioDevices(false)
       } catch (err) {
         setMediaError(
           err?.name === 'NotAllowedError'
@@ -323,7 +491,7 @@ export default function App() {
     }
 
     return true
-  }, [])
+  }, [refreshAudioDevices])
 
   useEffect(() => {
     let cancelled = false
@@ -594,6 +762,66 @@ export default function App() {
     await syncAllPeers({ camEnabled: next })
   }, [camEnabled, ensureMediaTracks, micEnabled, syncAllPeers])
 
+  const handleSelectOutputDevice = useCallback((deviceId) => {
+    setSelectedOutputId(deviceId)
+  }, [])
+
+  const handleSelectInputDevice = useCallback(
+    async (deviceId) => {
+      setSelectedInputId(deviceId)
+      selectedInputIdRef.current = deviceId
+      const stream = localCamStreamRef.current
+      if (!stream || (!micEnabled && stream.getAudioTracks().length === 0)) return
+      if (!navigator.mediaDevices?.getUserMedia) return
+
+      try {
+        const captured = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            ...(deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : {}),
+          },
+          video: false,
+        })
+        for (const oldTrack of stream.getAudioTracks()) {
+          oldTrack.stop()
+          stream.removeTrack(oldTrack)
+        }
+        for (const newTrack of captured.getAudioTracks()) {
+          newTrack.enabled = micEnabled
+          stream.addTrack(newTrack)
+        }
+        setLocalCamStream(new MediaStream(stream.getTracks()))
+        localCamStreamRef.current = stream
+        await syncAllPeers()
+      } catch {
+        setAudioNotice('Could not switch to that microphone')
+      }
+    },
+    [micEnabled, syncAllPeers],
+  )
+
+  const handleUnmuteSafety = useCallback(() => {
+    safetyAutoMutedRef.current = false
+    setSafetyMuted(false)
+    setAudioNotice('')
+  }, [])
+
+  useEffect(() => {
+    if (movieSourceRef.current) {
+      movieSourceRef.current.volume = movieMuted || safetyMuted ? 0 : 1
+    }
+  }, [movieMuted, safetyMuted])
+
+  useEffect(() => {
+    if (!audioNotice) return undefined
+    const timer = setTimeout(() => {
+      setAudioNotice('')
+    }, 5000)
+    return () => clearTimeout(timer)
+  }, [audioNotice])
+
   const createPeerSession = useCallback(
     (peerInfo) => {
       if (sessionsRef.current.has(peerInfo.peerId)) return
@@ -717,6 +945,9 @@ export default function App() {
       setCallSeconds(0)
       setDecoyActive(false)
       setLeaveConfirmOpen(false)
+      safetyAutoMutedRef.current = false
+      setSafetyMuted(false)
+      setAudioNotice('')
       if (returnToLobby) {
         setPhase('lobby')
       }
@@ -1192,13 +1423,12 @@ export default function App() {
         }}
       />
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {phase === 'lobby' && (
           <Lobby
             key="phase-lobby"
             hasInviteLink={hasInviteLink}
             initialRoomId={initialRoomId}
-            shareOrigin={resolvedShareOrigin}
             displayName={displayName}
             setDisplayName={setDisplayName}
             roomMode={roomMode}
@@ -1222,6 +1452,8 @@ export default function App() {
             onJoinRoom={handleJoinRoom}
             joinError={joinError}
             isJoining={isJoining}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
           />
         )}
 
@@ -1312,6 +1544,21 @@ export default function App() {
             callSeconds={callSeconds}
             shareError={shareError}
             clearShareError={() => setShareError('')}
+            supportsSinkSelection={supportsSinkSelection}
+            audioOutputs={audioOutputs}
+            audioInputs={audioInputs}
+            selectedOutputId={selectedOutputId}
+            onSelectOutput={handleSelectOutputDevice}
+            selectedInputId={selectedInputId}
+            onSelectInput={handleSelectInputDevice}
+            autoMuteOnUnplug={autoMuteOnUnplug}
+            onToggleAutoMuteOnUnplug={() => setAutoMuteOnUnplug((v) => !v)}
+            safetyMuted={safetyMuted}
+            onUnmuteSafety={handleUnmuteSafety}
+            audioNotice={audioNotice}
+            clearAudioNotice={() => setAudioNotice('')}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
           />
         )}
       </AnimatePresence>
@@ -1353,10 +1600,10 @@ export default function App() {
           >
             <motion.div
               className="confirm-dialog"
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 8 }}
-              transition={SPRINGS.snappy}
+              exit={{ opacity: 0, scale: 0.96, y: 6 }}
+              transition={SPRINGS.gentle}
               onClick={(e) => e.stopPropagation()}
             >
               <h2 id="leave-dialog-title">Leave meeting?</h2>
