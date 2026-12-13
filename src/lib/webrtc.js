@@ -1,6 +1,6 @@
 /**
  * WebRTC engine with Perfect Negotiation, separate Camera/Mic vs Screen/Movie streams,
- * device audio toggling, stereo Opus tuning, and DataChannel messaging.
+ * HD 1080p screen-share bitrate/resolution tuning, device audio toggling, and DataChannel messaging.
  */
 
 const ICE_SERVERS = [
@@ -10,40 +10,86 @@ const ICE_SERVERS = [
 ]
 
 /**
- * Tune Opus fmtp for stereo music/movie playback instead of low-bitrate mono speech.
+ * Tune SDP for stereo Opus audio and HD high-bitrate video (prevents 300kbps blurry start).
  */
-export function enhanceOpusSdp(sdp) {
+export function enhanceMediaSdp(sdp) {
   if (!sdp) return sdp
   const lines = sdp.split('\r\n')
   const opusPayloads = new Set()
+  const videoCodecPayloads = new Set()
+  let inVideoSection = false
 
   for (const line of lines) {
-    const match = line.match(/^a=rtpmap:(\d+)\s+opus\/48000/i)
-    if (match) opusPayloads.add(match[1])
+    if (line.startsWith('m=')) {
+      inVideoSection = line.startsWith('m=video')
+    }
+    const opusMatch = line.match(/^a=rtpmap:(\d+)\s+opus\/48000/i)
+    if (opusMatch) opusPayloads.add(opusMatch[1])
+
+    if (inVideoSection) {
+      const vidMatch = line.match(/^a=rtpmap:(\d+)\s+(VP9|H264|AV1|VP8)\/90000/i)
+      if (vidMatch) videoCodecPayloads.add(vidMatch[1])
+    }
   }
 
-  if (opusPayloads.size === 0) return sdp
+  const addFmtpParam = (params, key, val) => {
+    const re = new RegExp(`(?:^|;)${key}=[^;]*`)
+    if (re.test(params)) {
+      return params.replace(re, (m) => (m.startsWith(';') ? `;${key}=${val}` : `${key}=${val}`))
+    }
+    return params ? `${params};${key}=${val}` : `${key}=${val}`
+  }
 
-  return lines
-    .map((line) => {
-      const fmtpMatch = line.match(/^a=fmtp:(\d+)\s+(.*)$/)
-      if (!fmtpMatch || !opusPayloads.has(fmtpMatch[1])) return line
-      const pt = fmtpMatch[1]
-      let params = fmtpMatch[2]
-      const addParam = (key, val) => {
-        const re = new RegExp(`(?:^|;)${key}=[^;]*`)
-        if (re.test(params)) {
-          params = params.replace(re, (m) => (m.startsWith(';') ? `;${key}=${val}` : `${key}=${val}`))
-        } else {
-          params = params ? `${params};${key}=${val}` : `${key}=${val}`
+  const out = []
+  let videoSection = false
+  let sawVideoBandwidth = false
+
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]
+
+    if (line.startsWith('m=')) {
+      videoSection = line.startsWith('m=video')
+      sawVideoBandwidth = false
+      out.push(line)
+      if (videoSection) {
+        const nextLine = lines[i + 1] || ''
+        if (!nextLine.startsWith('b=AS:')) {
+          out.push('b=AS:2500')
+          sawVideoBandwidth = true
         }
       }
-      addParam('stereo', '1')
-      addParam('sprop-stereo', '1')
-      addParam('maxaveragebitrate', '192000')
-      return `a=fmtp:${pt} ${params}`
-    })
-    .join('\r\n')
+      continue
+    }
+
+    if (videoSection && line.startsWith('b=AS:')) {
+      if (!sawVideoBandwidth) {
+        out.push('b=AS:2500')
+        sawVideoBandwidth = true
+      }
+      continue
+    }
+
+    const fmtpMatch = line.match(/^a=fmtp:(\d+)\s+(.*)$/)
+    if (fmtpMatch) {
+      const pt = fmtpMatch[1]
+      let params = fmtpMatch[2]
+      if (opusPayloads.has(pt)) {
+        params = addFmtpParam(params, 'stereo', '1')
+        params = addFmtpParam(params, 'sprop-stereo', '1')
+        params = addFmtpParam(params, 'maxaveragebitrate', '128000')
+        line = `a=fmtp:${pt} ${params}`
+      } else if (videoCodecPayloads.has(pt)) {
+        params = addFmtpParam(params, 'x-google-min-bitrate', '450')
+        params = addFmtpParam(params, 'x-google-start-bitrate', '1200')
+        params = addFmtpParam(params, 'x-google-max-bitrate', '2500')
+        line = `a=fmtp:${pt} ${params}`
+      }
+    }
+
+    out.push(line)
+  }
+
+  return out.join('\r\n')
 }
 
 /**
@@ -55,7 +101,7 @@ export function createAudioMeter(stream, onLevel) {
     return () => {}
   }
 
-  let AudioCtx = window.AudioContext || window.webkitAudioContext
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
   if (!AudioCtx) return () => {}
 
   let ctx
@@ -97,17 +143,18 @@ export function createAudioMeter(stream, onLevel) {
 }
 
 /**
- * Capture screen/tab/window with optional system/device audio.
+ * Capture screen/tab/window in crisp 1080p HD with optional system/device audio.
  */
 export async function captureScreenStream({ includeDeviceAudio = true, shareMode = 'movie' }) {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new Error('Screen sharing is unavailable on this device or browser.')
   }
 
+  const targetFps = shareMode === 'presentation' ? 15 : 30
   const videoConstraints = {
-    frameRate: shareMode === 'movie' ? { ideal: 60, max: 60 } : { ideal: 30, max: 60 },
-    width: { ideal: 1920, max: 3840 },
-    height: { ideal: 1080, max: 2160 },
+    width: { ideal: 1920, max: 1920 },
+    height: { ideal: 1080, max: 1080 },
+    frameRate: { ideal: shareMode === 'movie' ? 24 : targetFps, max: targetFps },
   }
 
   if (shareMode === 'screen') {
@@ -134,8 +181,18 @@ export async function captureScreenStream({ includeDeviceAudio = true, shareMode
   const stream = await navigator.mediaDevices.getDisplayMedia(displayOptions)
 
   const videoTrack = stream.getVideoTracks()[0]
-  if (videoTrack && 'contentHint' in videoTrack) {
-    videoTrack.contentHint = shareMode === 'presentation' ? 'detail' : 'motion'
+  if (videoTrack) {
+    // 'detail' / 'text' instructs Chromium's encoder to preserve sharp HD pixels instead of blurring
+    if ('contentHint' in videoTrack) {
+      videoTrack.contentHint = shareMode === 'presentation' ? 'text' : 'detail'
+    }
+    videoTrack
+      .applyConstraints({
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: shareMode === 'movie' ? 24 : targetFps, max: targetFps },
+      })
+      .catch(() => {})
   }
 
   return stream
@@ -164,17 +221,17 @@ export class PeerSession {
     this.onDataMessage = onDataMessage
     this.onConnectionState = onConnectionState
 
-    // Deterministic polite peer selection prevents glare collisions
     this.polite = localPeerId < peerId
     this.makingOffer = false
     this.ignoreOffer = false
     this.isSettingRemoteAnswerPending = false
     this.pendingCandidates = []
 
-    this.camSenders = new Map() // trackId -> RTCRtpSender
-    this.shareSenders = new Map() // trackId -> RTCRtpSender
+    this.camSenders = new Map()
+    this.shareSenders = new Map()
+    this.shareMode = 'movie'
 
-    this.remoteStreams = new Map() // streamId -> MediaStream
+    this.remoteStreams = new Map()
     this.remoteMeta = {
       camStreamId: null,
       shareStreamId: null,
@@ -203,7 +260,7 @@ export class PeerSession {
       try {
         this.makingOffer = true
         const offer = await this.pc.createOffer()
-        offer.sdp = enhanceOpusSdp(offer.sdp)
+        offer.sdp = enhanceMediaSdp(offer.sdp)
         if (this.pc.signalingState !== 'stable') return
         await this.pc.setLocalDescription(offer)
         this.sendSignal(this.peerId, {
@@ -219,6 +276,9 @@ export class PeerSession {
 
     this.pc.onconnectionstatechange = () => {
       this.onConnectionState?.(this.peerId, this.pc.connectionState)
+      if (this.pc.connectionState === 'connected') {
+        this._reapplyAllSenderTuning()
+      }
     }
 
     this.pc.oniceconnectionstatechange = () => {
@@ -230,6 +290,12 @@ export class PeerSession {
     this.pc.ontrack = (event) => {
       const stream = event.streams?.[0]
       if (!stream) return
+      // Small jitter buffer smooths network micro-hiccups without freezing
+      try {
+        if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+          event.receiver.jitterBufferTarget = 120
+        }
+      } catch {}
       this.remoteStreams.set(stream.id, stream)
 
       const notify = () => this._emitClassifiedStreams()
@@ -260,7 +326,6 @@ export class PeerSession {
 
   _attachDataChannel(channel) {
     channel.onopen = () => {
-      // Request fresh metadata upon channel open
       this.sendData({ type: 'request-meta' })
     }
     channel.onmessage = (event) => {
@@ -272,7 +337,7 @@ export class PeerSession {
           this.onDataMessage?.(this.peerId, msg)
         }
       } catch {
-        // Ignore malformed data channel payloads
+        // Ignore malformed payloads
       }
     }
   }
@@ -306,7 +371,6 @@ export class PeerSession {
       shareStream = this.remoteStreams.get(this.remoteMeta.shareStreamId)
     }
 
-    // Fallback classification if metadata hasn't arrived yet
     for (const [id, stream] of this.remoteStreams.entries()) {
       const liveTracks = stream.getTracks().filter((t) => t.readyState === 'live')
       if (liveTracks.length === 0) continue
@@ -320,7 +384,6 @@ export class PeerSession {
       }
     }
 
-    // Only treat shareStream as active if partner says sharing OR it has live tracks
     const hasLiveShare =
       shareStream && shareStream.getTracks().some((t) => t.readyState === 'live')
 
@@ -332,34 +395,69 @@ export class PeerSession {
   }
 
   async syncLocalTracks({ camStream, shareStream, shareMode }) {
+    this.shareMode = shareMode || 'movie'
     await this._syncStreamGroup(camStream, this.camSenders, 'cam')
-    await this._syncStreamGroup(shareStream, this.shareSenders, shareMode || 'movie')
+    await this._syncStreamGroup(shareStream, this.shareSenders, this.shareMode)
   }
 
   async _syncStreamGroup(stream, senderMap, mode) {
     const desiredTracks = stream ? stream.getTracks() : []
     const desiredIds = new Set(desiredTracks.map((t) => t.id))
 
-    // Remove obsolete tracks
     for (const [trackId, sender] of senderMap.entries()) {
       if (!desiredIds.has(trackId)) {
         try {
           this.pc.removeTrack(sender)
         } catch {
-          // Ignore if already removed
+          // Ignore
         }
         senderMap.delete(trackId)
       }
     }
 
-    // Add new tracks
     for (const track of desiredTracks) {
       if (!senderMap.has(track.id)) {
         const sender = this.pc.addTrack(track, stream)
         senderMap.set(track.id, sender)
-        if (track.kind === 'video' && sender.setParameters) {
+        if (track.kind === 'video') {
+          this._preferHdCodecsForSender(sender)
           this._tuneVideoSender(sender, mode)
         }
+      }
+    }
+  }
+
+  _preferHdCodecsForSender(sender) {
+    try {
+      const caps = RTCRtpSender.getCapabilities?.('video')
+      if (!caps?.codecs?.length) return
+      const transceiver = this.pc.getTransceivers().find((t) => t.sender === sender)
+      if (!transceiver?.setCodecPreferences) return
+
+      const priority = (mime) => {
+        const m = mime.toLowerCase()
+        if (m === 'video/vp9') return 0
+        if (m === 'video/h264') return 1
+        if (m === 'video/av1') return 2
+        if (m === 'video/vp8') return 4
+        return 3
+      }
+      const sorted = [...caps.codecs].sort((a, b) => priority(a.mimeType) - priority(b.mimeType))
+      transceiver.setCodecPreferences(sorted)
+    } catch {
+      // Optional browser API
+    }
+  }
+
+  _reapplyAllSenderTuning() {
+    for (const sender of this.shareSenders.values()) {
+      if (sender.track?.kind === 'video') {
+        this._tuneVideoSender(sender, this.shareMode)
+      }
+    }
+    for (const sender of this.camSenders.values()) {
+      if (sender.track?.kind === 'video') {
+        this._tuneVideoSender(sender, 'cam')
       }
     }
   }
@@ -370,14 +468,23 @@ export class PeerSession {
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}]
       }
-      if (mode === 'movie' || mode === 'screen') {
-        params.encodings[0].maxBitrate = 4_500_000
-        params.degradationPreference = 'maintain-framerate'
-      } else if (mode === 'presentation') {
-        params.encodings[0].maxBitrate = 2_500_000
+      if (mode === 'presentation') {
+        params.encodings[0].maxBitrate = 1_400_000
+        params.encodings[0].maxFramerate = 15
+        params.encodings[0].scaleResolutionDownBy = 1.0
+        params.encodings[0].priority = 'high'
+        params.degradationPreference = 'maintain-resolution'
+      } else if (mode !== 'cam') {
+        params.encodings[0].maxBitrate = 2_200_000
+        params.encodings[0].maxFramerate = 30
+        params.encodings[0].scaleResolutionDownBy = 1.0
+        params.encodings[0].priority = 'high'
+        params.encodings[0].networkPriority = 'high'
         params.degradationPreference = 'maintain-resolution'
       } else {
-        params.encodings[0].maxBitrate = 1_500_000
+        params.encodings[0].maxBitrate = 700_000
+        params.encodings[0].maxFramerate = 24
+        params.degradationPreference = 'balanced'
       }
       await sender.setParameters(params)
     } catch {
@@ -399,20 +506,20 @@ export class PeerSession {
       this.isSettingRemoteAnswerPending = description.type === 'answer'
       try {
         await this.pc.setRemoteDescription(description)
-        // Flush queued ICE candidates
         while (this.pendingCandidates.length > 0) {
           const cand = this.pendingCandidates.shift()
           await this.pc.addIceCandidate(cand).catch(() => {})
         }
         if (description.type === 'offer') {
           const answer = await this.pc.createAnswer()
-          answer.sdp = enhanceOpusSdp(answer.sdp)
+          answer.sdp = enhanceMediaSdp(answer.sdp)
           await this.pc.setLocalDescription(answer)
           this.sendSignal(this.peerId, {
             type: 'description',
             description: this.pc.localDescription,
           })
         }
+        this._reapplyAllSenderTuning()
       } finally {
         this.isSettingRemoteAnswerPending = false
       }

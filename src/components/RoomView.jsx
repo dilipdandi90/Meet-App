@@ -65,6 +65,8 @@ function StreamVideo({ stream, muted = false, className = '', mirror = false }) 
       autoPlay
       playsInline
       muted={muted}
+      onStalled={() => ref.current?.play?.().catch(() => {})}
+      onWaiting={() => ref.current?.play?.().catch(() => {})}
       className={`${className} ${mirror ? 'is-mirrored' : ''}`}
     />
   )
