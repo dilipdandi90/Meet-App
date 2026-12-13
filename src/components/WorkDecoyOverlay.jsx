@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { motion } from 'motion/react'
 import { Eye, Mic, MicOff, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
 
 const SHEET_TABS = ['Q4 Budget', 'Team Schedule', 'Expenses']
@@ -34,7 +35,15 @@ export default function WorkDecoyOverlay({
   const [controlsRevealed, setControlsRevealed] = useState(false)
 
   return (
-    <div className="decoy-overlay" role="region" aria-label="Workspace Document">
+    <motion.div
+      className="decoy-overlay"
+      role="region"
+      aria-label="Workspace Document"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.12 }}
+    >
       <header className="decoy-topbar">
         <div className="decoy-brand">
           <span className={`decoy-logo ${viewKind === 'doc' ? 'is-doc' : 'is-sheet'}`}>
@@ -233,6 +242,6 @@ export default function WorkDecoyOverlay({
           </button>
         </div>
       </footer>
-    </div>
+    </motion.div>
   )
 }

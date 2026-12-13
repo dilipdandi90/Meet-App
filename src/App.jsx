@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import Lobby from './components/Lobby'
 import RoomView from './components/RoomView'
 import WorkDecoyOverlay from './components/WorkDecoyOverlay'
+import { SPRINGS } from './lib/springs'
 import {
   buildInviteUrl,
   isLoopbackHost,
@@ -384,7 +386,8 @@ export default function App() {
   const spawnFloatingReaction = useCallback((emoji) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     const left = 18 + Math.random() * 64
-    setFloatingReactions((prev) => [...prev, { id, emoji, left }])
+    const sway = (Math.random() - 0.5) * 32
+    setFloatingReactions((prev) => [...prev, { id, emoji, left, sway }])
     setTimeout(() => {
       setFloatingReactions((prev) => prev.filter((r) => r.id !== id))
     }, 2600)
@@ -1169,7 +1172,7 @@ export default function App() {
   const inviteUrl = roomId && resolvedShareOrigin ? buildInviteUrl(roomId, resolvedShareOrigin) : ''
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <video
         ref={movieSourceRef}
         playsInline
@@ -1189,161 +1192,197 @@ export default function App() {
         }}
       />
 
-      {phase === 'lobby' && (
-        <Lobby
-          hasInviteLink={hasInviteLink}
-          initialRoomId={initialRoomId}
-          shareOrigin={resolvedShareOrigin}
-          displayName={displayName}
-          setDisplayName={setDisplayName}
-          roomMode={roomMode}
-          setRoomMode={setRoomMode}
-          lockOnCreate={lockOnCreate}
-          setLockOnCreate={setLockOnCreate}
-          stealthPreset={stealthPreset}
-          setStealthPreset={setStealthPreset}
-          customTabTitle={customTabTitle}
-          setCustomTabTitle={setCustomTabTitle}
-          maskUrl={maskUrl}
-          setMaskUrl={setMaskUrl}
-          autoMuteOnDecoy={autoMuteOnDecoy}
-          setAutoMuteOnDecoy={setAutoMuteOnDecoy}
-          preMicOn={preMicOn}
-          preCamOn={preCamOn}
-          previewStream={localCamStream}
-          mediaError={mediaError}
-          onTogglePreMic={handleTogglePreMic}
-          onTogglePreCam={handleTogglePreCam}
-          onJoinRoom={handleJoinRoom}
-          joinError={joinError}
-          isJoining={isJoining}
-        />
-      )}
+      <AnimatePresence mode="wait">
+        {phase === 'lobby' && (
+          <Lobby
+            key="phase-lobby"
+            hasInviteLink={hasInviteLink}
+            initialRoomId={initialRoomId}
+            shareOrigin={resolvedShareOrigin}
+            displayName={displayName}
+            setDisplayName={setDisplayName}
+            roomMode={roomMode}
+            setRoomMode={setRoomMode}
+            lockOnCreate={lockOnCreate}
+            setLockOnCreate={setLockOnCreate}
+            stealthPreset={stealthPreset}
+            setStealthPreset={setStealthPreset}
+            customTabTitle={customTabTitle}
+            setCustomTabTitle={setCustomTabTitle}
+            maskUrl={maskUrl}
+            setMaskUrl={setMaskUrl}
+            autoMuteOnDecoy={autoMuteOnDecoy}
+            setAutoMuteOnDecoy={setAutoMuteOnDecoy}
+            preMicOn={preMicOn}
+            preCamOn={preCamOn}
+            previewStream={localCamStream}
+            mediaError={mediaError}
+            onTogglePreMic={handleTogglePreMic}
+            onTogglePreCam={handleTogglePreCam}
+            onJoinRoom={handleJoinRoom}
+            joinError={joinError}
+            isJoining={isJoining}
+          />
+        )}
 
-      {phase === 'waiting' && (
-        <div className="waiting-approval-screen">
-          <div className="waiting-approval-card">
-            <div className="waiting-spinner" />
-            <h2>Asking to join...</h2>
-            <p>
-              You&apos;ll join the room as soon as the host admits{' '}
-              <strong>{displayName}</strong>.
-            </p>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() => teardownRoom(true)}
+        {phase === 'waiting' && (
+          <motion.div
+            key="phase-waiting"
+            className="waiting-approval-screen"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+          >
+            <motion.div
+              className="waiting-approval-card"
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={SPRINGS.gentle}
             >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {phase === 'room' && (
-        <RoomView
-          inviteUrl={inviteUrl}
-          displayName={displayName}
-          isHost={isHost}
-          roomLocked={roomLocked}
-          onToggleRoomLock={handleToggleRoomLock}
-          knocks={knocks}
-          onApproveKnock={handleApproveKnock}
-          onDenyKnock={handleDenyKnock}
-          onRemovePeer={handleRemovePeer}
-          peers={peers}
-          localCamStream={localCamStream}
-          localShareStream={localShareStream}
-          localShareSource={localShareSource}
-          shareMode={shareMode}
-          setShareMode={setShareMode}
-          includeDeviceAudio={includeDeviceAudio}
-          onToggleDeviceAudio={handleToggleDeviceAudio}
-          deviceAudioEnabled={deviceAudioEnabled}
-          shareHasAudio={shareHasAudio}
-          deviceAudioLevel={deviceAudioLevel}
-          micEnabled={micEnabled}
-          camEnabled={camEnabled}
-          onToggleMic={handleToggleMic}
-          onToggleCam={handleToggleCam}
-          onStartScreenShare={handleStartScreenShare}
-          onStopSharing={stopSharing}
-          onSelectLocalMovieFile={handleSelectLocalMovieFile}
-          localMovieState={localMovieState}
-          onToggleMoviePlay={handleToggleMoviePlay}
-          onSeekMovie={handleSeekMovie}
-          movieMuted={movieMuted}
-          stealthPreset={stealthPreset}
-          setStealthPreset={setStealthPreset}
-          onActivateDecoy={toggleDecoyMode}
-          onLeave={() => teardownRoom(true)}
-          messages={messages}
-          unreadCount={unreadCount}
-          chatOpen={chatOpen}
-          setChatOpen={(updater) => {
-            setChatOpen((prev) => {
-              const next = typeof updater === 'function' ? updater(prev) : updater
-              if (next) setUnreadCount(0)
-              return next
-            })
-          }}
-          onSendMessage={handleSendMessage}
-          onSendReaction={handleSendReaction}
-          floatingReactions={floatingReactions}
-          callSeconds={callSeconds}
-          shareError={shareError}
-          clearShareError={() => setShareError('')}
-        />
-      )}
-
-      {phase === 'room' && decoyActive && (
-        <WorkDecoyOverlay
-          decoyKind={activeDecoyKind}
-          micEnabled={micEnabled}
-          camEnabled={camEnabled}
-          movieMuted={movieMuted}
-          peerConnected={Object.keys(peers).length > 0}
-          knocks={knocks}
-          onApproveKnock={handleApproveKnock}
-          onDenyKnock={handleDenyKnock}
-          onToggleMic={handleToggleMic}
-          onToggleCam={handleToggleCam}
-          onToggleMovieMute={() => setMovieMuted((m) => !m)}
-          onExitDecoy={toggleDecoyMode}
-          onLeave={() => teardownRoom(true)}
-        />
-      )}
-
-      {leaveConfirmOpen && (phase === 'room' || phase === 'waiting') && (
-        <div
-          className="confirm-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="leave-dialog-title"
-          onClick={() => setLeaveConfirmOpen(false)}
-        >
-          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
-            <h2 id="leave-dialog-title">Leave meeting?</h2>
-            <p>You&apos;re still connected. Do you want to leave this room?</p>
-            <div className="confirm-actions">
-              <button
+              <div className="waiting-spinner" />
+              <h2>Asking to join...</h2>
+              <p>
+                You&apos;ll join the room as soon as the host admits{' '}
+                <strong>{displayName}</strong>.
+              </p>
+              <motion.button
                 type="button"
                 className="secondary-btn"
-                onClick={() => setLeaveConfirmOpen(false)}
-              >
-                Stay
-              </button>
-              <button
-                type="button"
-                className="danger-confirm-btn"
                 onClick={() => teardownRoom(true)}
+                whileTap={{ scale: 0.96 }}
               >
-                Leave
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+                Cancel
+              </motion.button>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {phase === 'room' && (
+          <RoomView
+            key="phase-room"
+            inviteUrl={inviteUrl}
+            displayName={displayName}
+            isHost={isHost}
+            roomLocked={roomLocked}
+            onToggleRoomLock={handleToggleRoomLock}
+            knocks={knocks}
+            onApproveKnock={handleApproveKnock}
+            onDenyKnock={handleDenyKnock}
+            onRemovePeer={handleRemovePeer}
+            peers={peers}
+            localCamStream={localCamStream}
+            localShareStream={localShareStream}
+            localShareSource={localShareSource}
+            shareMode={shareMode}
+            setShareMode={setShareMode}
+            includeDeviceAudio={includeDeviceAudio}
+            onToggleDeviceAudio={handleToggleDeviceAudio}
+            deviceAudioEnabled={deviceAudioEnabled}
+            shareHasAudio={shareHasAudio}
+            deviceAudioLevel={deviceAudioLevel}
+            micEnabled={micEnabled}
+            camEnabled={camEnabled}
+            onToggleMic={handleToggleMic}
+            onToggleCam={handleToggleCam}
+            onStartScreenShare={handleStartScreenShare}
+            onStopSharing={stopSharing}
+            onSelectLocalMovieFile={handleSelectLocalMovieFile}
+            localMovieState={localMovieState}
+            onToggleMoviePlay={handleToggleMoviePlay}
+            onSeekMovie={handleSeekMovie}
+            movieMuted={movieMuted}
+            stealthPreset={stealthPreset}
+            setStealthPreset={setStealthPreset}
+            onActivateDecoy={toggleDecoyMode}
+            onLeave={() => teardownRoom(true)}
+            messages={messages}
+            unreadCount={unreadCount}
+            chatOpen={chatOpen}
+            setChatOpen={(updater) => {
+              setChatOpen((prev) => {
+                const next = typeof updater === 'function' ? updater(prev) : updater
+                if (next) setUnreadCount(0)
+                return next
+              })
+            }}
+            onSendMessage={handleSendMessage}
+            onSendReaction={handleSendReaction}
+            floatingReactions={floatingReactions}
+            callSeconds={callSeconds}
+            shareError={shareError}
+            clearShareError={() => setShareError('')}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {phase === 'room' && decoyActive && (
+          <WorkDecoyOverlay
+            key="work-decoy"
+            decoyKind={activeDecoyKind}
+            micEnabled={micEnabled}
+            camEnabled={camEnabled}
+            movieMuted={movieMuted}
+            peerConnected={Object.keys(peers).length > 0}
+            knocks={knocks}
+            onApproveKnock={handleApproveKnock}
+            onDenyKnock={handleDenyKnock}
+            onToggleMic={handleToggleMic}
+            onToggleCam={handleToggleCam}
+            onToggleMovieMute={() => setMovieMuted((m) => !m)}
+            onExitDecoy={toggleDecoyMode}
+            onLeave={() => teardownRoom(true)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {leaveConfirmOpen && (phase === 'room' || phase === 'waiting') && (
+          <motion.div
+            key="leave-confirm"
+            className="confirm-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-dialog-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setLeaveConfirmOpen(false)}
+          >
+            <motion.div
+              className="confirm-dialog"
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 8 }}
+              transition={SPRINGS.snappy}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 id="leave-dialog-title">Leave meeting?</h2>
+              <p>You&apos;re still connected. Do you want to leave this room?</p>
+              <div className="confirm-actions">
+                <motion.button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => setLeaveConfirmOpen(false)}
+                  whileTap={{ scale: 0.96 }}
+                >
+                  Stay
+                </motion.button>
+                <motion.button
+                  type="button"
+                  className="danger-confirm-btn"
+                  onClick={() => teardownRoom(true)}
+                  whileTap={{ scale: 0.96 }}
+                >
+                  Leave
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   )
 }

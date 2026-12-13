@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
   Check,
   Copy,
@@ -31,6 +32,11 @@ import {
 import { STEALTH_PRESETS } from '../lib/stealth'
 import { getUserCardPalette } from '../lib/palette'
 import WhisperDrawer from './WhisperDrawer'
+import { SPRINGS } from '../lib/springs'
+import {
+  SpotlightParticipantCard,
+  SpringIconButton,
+} from './MotionPrimitives'
 
 function StreamVideo({ stream, muted = false, className = '', mirror = false }) {
   const ref = useRef(null)
@@ -223,8 +229,22 @@ export default function RoomView({
     ? shareHasAudio && deviceAudioEnabled
     : includeDeviceAudio
 
+  const totalGridTiles = 1 + (peerList.length === 0 ? 1 : peerList.length)
+  const gridColsClass =
+    totalGridTiles >= 5
+      ? 'grid-count-5plus'
+      : totalGridTiles >= 3
+        ? `grid-count-${totalGridTiles}`
+        : 'grid-count-2'
+
   return (
-    <div className="room-shell">
+    <motion.div
+      className="room-shell"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.22 }}
+    >
       {peerList.map((peer) =>
         peer.camStream ? (
           <StreamAudio key={`audio-${peer.peerId}`} stream={peer.camStream} />
@@ -251,71 +271,111 @@ export default function RoomView({
             <span className="timer-num">{formatDuration(callSeconds)}</span>
           </div>
 
-          <button
+          <motion.button
             type="button"
             className="top-action-pill"
             onClick={copyLink}
             aria-label="Copy invite link"
             title="Copy invite link"
+            whileTap={{ scale: 0.94 }}
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={copied ? 'check' : 'copy'}
+                initial={{ scale: 0.7, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.7, opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                style={{ display: 'inline-flex' }}
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+              </motion.span>
+            </AnimatePresence>
             <span>{copied ? 'Copied' : 'Invite'}</span>
-          </button>
+          </motion.button>
         </div>
 
         <div className="room-right-actions">
-          <button
+          <motion.button
             type="button"
             className="top-action-pill"
             onClick={onActivateDecoy}
             aria-label="Hide screen"
             title="Hide screen (Double Esc or Alt+D)"
+            whileTap={{ scale: 0.92 }}
           >
             <EyeOff size={15} />
-          </button>
+          </motion.button>
         </div>
       </header>
 
       {/* Incoming Join Requests */}
-      {knocks.length > 0 && (
-        <div className="knock-banner-stack">
-          {knocks.map((k) => (
-            <div key={k.peerId} className="knock-banner">
-              <div className="knock-text">
-                <LockOpen size={15} />
-                <span>
-                  <strong>{k.displayName}</strong> wants to join
-                </span>
-              </div>
-              <div className="knock-actions">
-                <button
-                  type="button"
-                  className="knock-approve"
-                  onClick={() => onApproveKnock(k.peerId)}
+      <AnimatePresence>
+        {knocks.length > 0 && (
+          <motion.div
+            className="knock-banner-stack"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={SPRINGS.snappy}
+          >
+            <AnimatePresence>
+              {knocks.map((k) => (
+                <motion.div
+                  key={k.peerId}
+                  className="knock-banner"
+                  initial={{ opacity: 0, y: -14, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                  transition={SPRINGS.snappy}
                 >
-                  Admit
-                </button>
-                <button
-                  type="button"
-                  className="knock-deny"
-                  onClick={() => onDenyKnock(k.peerId)}
-                >
-                  Decline
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+                  <div className="knock-text">
+                    <LockOpen size={15} />
+                    <span>
+                      <strong>{k.displayName}</strong> wants to join
+                    </span>
+                  </div>
+                  <div className="knock-actions">
+                    <motion.button
+                      type="button"
+                      className="knock-approve"
+                      onClick={() => onApproveKnock(k.peerId)}
+                      whileTap={{ scale: 0.94 }}
+                    >
+                      Admit
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      className="knock-deny"
+                      onClick={() => onDenyKnock(k.peerId)}
+                      whileTap={{ scale: 0.94 }}
+                    >
+                      Decline
+                    </motion.button>
+                  </div>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {shareError && (
-        <div className="share-error-toast">
-          <span>{shareError}</span>
-          <button type="button" onClick={clearShareError} aria-label="Dismiss">
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <AnimatePresence>
+        {shareError && (
+          <motion.div
+            className="share-error-toast"
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={SPRINGS.snappy}
+          >
+            <span>{shareError}</span>
+            <button type="button" onClick={clearShareError} aria-label="Dismiss">
+              <X size={14} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Area */}
       <div className="room-body">
@@ -324,263 +384,374 @@ export default function RoomView({
           ref={stageRef}
         >
           <div className="reaction-layer" aria-hidden="true">
-            {floatingReactions.map((r) => (
-              <span key={r.id} className="floating-emoji" style={{ left: `${r.left}%` }}>
-                {r.emoji}
-              </span>
-            ))}
+            <AnimatePresence>
+              {floatingReactions.map((r) => (
+                <motion.span
+                  key={r.id}
+                  className="floating-emoji"
+                  style={{ left: `${r.left}%` }}
+                  initial={{ opacity: 0, y: 0, scale: 0.5 }}
+                  animate={{
+                    opacity: [0, 1, 1, 0],
+                    y: -270,
+                    x: [0, r.sway || 10, -(r.sway || 10) * 0.6, (r.sway || 10) * 0.3],
+                    scale: [0.5, 1.24, 1.04, 0.9],
+                  }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 2.4, ease: 'easeOut' }}
+                >
+                  {r.emoji}
+                </motion.span>
+              ))}
+            </AnimatePresence>
           </div>
 
-          {hasStageShare ? (
-            <div
-              className={`theater-stage ${hudVisible ? 'hud-active' : ''}`}
-              onClick={() => {
-                if (hudVisible) {
-                  setHudVisible(false)
-                } else {
-                  revealHudBriefly()
-                }
-              }}
-              onMouseMove={revealHudBriefly}
-            >
-              <StreamVideo
-                stream={activeShareStream}
-                muted={isLocalSharer || movieMuted}
-                className="stage-video"
-              />
-
-              {isLocalSharer && localShareSource === 'screen' && (
-                <div
-                  className={`stage-top-badges hud-fade ${hudVisible ? 'is-visible' : ''}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div
-                    className={`stage-badge ${
-                      !shareHasAudio
-                        ? 'is-warn'
-                        : deviceAudioEnabled
-                          ? 'is-audio-live'
-                          : 'is-muted'
-                    }`}
-                  >
-                    {shareHasAudio ? (
-                      <>
-                        {deviceAudioEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                        {deviceAudioEnabled && (
-                          <span className="eq-bars" aria-hidden="true">
-                            <i style={{ height: `${Math.max(20, deviceAudioLevel * 100)}%` }} />
-                            <i style={{ height: `${Math.max(30, deviceAudioLevel * 85)}%` }} />
-                            <i style={{ height: `${Math.max(18, deviceAudioLevel * 95)}%` }} />
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="re-share-mini"
-                        onClick={() => onStartScreenShare(shareMode, true)}
-                      >
-                        Add sound
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div
-                className={`stage-corner-action hud-fade ${hudVisible ? 'is-visible' : ''}`}
-                onClick={(e) => e.stopPropagation()}
+          <AnimatePresence mode="wait" initial={false}>
+            {hasStageShare ? (
+              <motion.div
+                key="theater-stage"
+                className="theater-stage"
+                initial={{ opacity: 0, scale: 0.985 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.985 }}
+                transition={{ duration: 0.22 }}
+                onClick={() => {
+                  if (hudVisible) {
+                    setHudVisible(false)
+                  } else {
+                    revealHudBriefly()
+                  }
+                }}
+                onMouseMove={revealHudBriefly}
               >
-                {!isLocalSharer && (
-                  <button
-                    type="button"
-                    className="stage-util-btn"
-                    onClick={() => onSendReaction('❤️')}
-                    aria-label="Send heart"
-                    title="Send heart"
-                  >
-                    <Heart size={15} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="stage-util-btn"
-                  onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                  title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                >
-                  {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-                </button>
-              </div>
+                <StreamVideo
+                  stream={activeShareStream}
+                  muted={isLocalSharer || movieMuted}
+                  className="stage-video"
+                />
 
-              {showPip && (
-                <div className="pip-stack is-right" onClick={(e) => e.stopPropagation()}>
-                  {peerList.map((peer) => {
-                    const pPalette = getUserCardPalette(
-                      peer.displayName || peer.peerId,
-                      selfPalette.index,
-                    )
-                    return (
-                      <div key={peer.peerId} className="pip-card">
-                        {peer.camStream && peer.meta?.camEnabled !== false ? (
-                          <StreamVideo stream={peer.camStream} muted className="pip-video" />
-                        ) : (
-                          <div
-                            className="pip-avatar"
-                            style={{
-                              background: pPalette.avatarBg,
-                              color: pPalette.avatarInk,
-                            }}
-                          >
-                            {peer.displayName.charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="pip-label">
-                          <span>{peer.displayName}</span>
-                          {peer.meta?.micEnabled === false && <MicOff size={11} />}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {isLocalSharer && localShareSource === 'file' && (
-                <div
-                  className={`theater-hud hud-fade ${hudVisible ? 'is-visible' : ''}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="movie-scrubber-row">
-                    <button
-                      type="button"
-                      className="hud-icon-btn"
-                      onClick={onToggleMoviePlay}
-                      aria-label={localMovieState.paused ? 'Play' : 'Pause'}
+                <AnimatePresence>
+                  {isLocalSharer && localShareSource === 'screen' && hudVisible && (
+                    <motion.div
+                      className="stage-top-badges"
+                      initial={{ opacity: 0, y: -8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={SPRINGS.snappy}
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      {localMovieState.paused ? <Play size={16} /> : <Pause size={16} />}
-                    </button>
-                    <span className="time-code">
-                      {formatDuration(localMovieState.currentTime)}
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={localMovieState.duration || 100}
-                      step={0.5}
-                      value={localMovieState.currentTime}
-                      onChange={(e) => onSeekMovie(Number(e.target.value))}
-                      className="seek-slider"
-                    />
-                    <span className="time-code">{formatDuration(localMovieState.duration)}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="idle-stage">
-              <div className="video-grid">
-                <div
-                  className="participant-card"
-                  style={{
-                    background: selfPalette.cardBg,
-                    borderColor: selfPalette.cardBorder,
-                  }}
-                >
-                  {localCamStream && camEnabled ? (
-                    <StreamVideo stream={localCamStream} muted mirror className="tile-video" />
-                  ) : (
-                    <div className="tile-avatar-wrap">
                       <div
-                        className="tile-avatar"
-                        style={{
-                          background: selfPalette.avatarBg,
-                          borderColor: selfPalette.cardBorder,
-                          color: selfPalette.avatarInk,
-                        }}
+                        className={`stage-badge ${
+                          !shareHasAudio
+                            ? 'is-warn'
+                            : deviceAudioEnabled
+                              ? 'is-audio-live'
+                              : 'is-muted'
+                        }`}
                       >
-                        {selfInitial || <User size={28} />}
-                      </div>
-                    </div>
-                  )}
-                  <div className="tile-footer">
-                    <span className="tile-name">{displayName.trim() || 'You'}</span>
-                    <span className={`mic-badge ${micEnabled ? 'is-live' : ''}`}>
-                      {micEnabled ? <Mic size={13} /> : <MicOff size={13} />}
-                    </span>
-                  </div>
-                </div>
-
-                {peerList.length === 0 ? (
-                  <div className="participant-card waiting-card">
-                    <div className="waiting-inner">
-                      <button type="button" className="copy-invite-cta" onClick={copyLink}>
-                        {copied ? <Check size={15} /> : <Copy size={15} />}
-                        <span>{copied ? 'Link copied' : 'Copy invite link'}</span>
-                      </button>
-                      <p>Waiting for someone to join</p>
-                    </div>
-                  </div>
-                ) : (
-                  peerList.map((peer, idx) => {
-                    const peerPalette = getUserCardPalette(
-                      peer.displayName || peer.peerId,
-                      (selfPalette.index + idx) % 6,
-                    )
-                    return (
-                      <div
-                        key={peer.peerId}
-                        className="participant-card"
-                        style={{
-                          background: peerPalette.cardBg,
-                          borderColor: peerPalette.cardBorder,
-                        }}
-                      >
-                        {isHost && (
+                        {shareHasAudio ? (
+                          <>
+                            {deviceAudioEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                            {deviceAudioEnabled && (
+                              <span className="eq-bars" aria-hidden="true">
+                                <i style={{ height: `${Math.max(20, deviceAudioLevel * 100)}%` }} />
+                                <i style={{ height: `${Math.max(30, deviceAudioLevel * 85)}%` }} />
+                                <i style={{ height: `${Math.max(18, deviceAudioLevel * 95)}%` }} />
+                              </span>
+                            )}
+                          </>
+                        ) : (
                           <button
                             type="button"
-                            className="tile-remove-btn"
-                            onClick={() => onRemovePeer?.(peer.peerId)}
-                            aria-label={`Remove ${peer.displayName}`}
-                            title={`Remove ${peer.displayName}`}
+                            className="re-share-mini"
+                            onClick={() => onStartScreenShare(shareMode, true)}
                           >
-                            <UserX size={14} />
+                            Add sound
                           </button>
                         )}
-                        {peer.camStream && peer.meta?.camEnabled !== false ? (
-                          <StreamVideo stream={peer.camStream} muted className="tile-video" />
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                  {hudVisible && (
+                    <motion.div
+                      className="stage-corner-action"
+                      initial={{ opacity: 0, scale: 0.88, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.88, y: 8 }}
+                      transition={SPRINGS.snappy}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {!isLocalSharer && (
+                        <motion.button
+                          type="button"
+                          className="stage-util-btn"
+                          onClick={() => onSendReaction('❤️')}
+                          aria-label="Send heart"
+                          title="Send heart"
+                          whileTap={{ scale: 0.86 }}
+                        >
+                          <Heart size={15} />
+                        </motion.button>
+                      )}
+                      <motion.button
+                        type="button"
+                        className="stage-util-btn"
+                        onClick={toggleFullscreen}
+                        aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                        title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                      </motion.button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                  {showPip && (
+                    <motion.div
+                      className="pip-stack is-right"
+                      initial={{ opacity: 0, scale: 0.9, y: 12 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.9, y: 12 }}
+                      transition={SPRINGS.card}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <AnimatePresence mode="popLayout">
+                        {peerList.map((peer) => {
+                          const pPalette = getUserCardPalette(
+                            peer.displayName || peer.peerId,
+                            selfPalette.index,
+                          )
+                          return (
+                            <motion.div
+                              key={peer.peerId}
+                              layout
+                              className="pip-card"
+                              initial={{ opacity: 0, scale: 0.85 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.85 }}
+                              transition={SPRINGS.card}
+                            >
+                              {peer.camStream && peer.meta?.camEnabled !== false ? (
+                                <StreamVideo stream={peer.camStream} muted className="pip-video" />
+                              ) : (
+                                <div
+                                  className="pip-avatar"
+                                  style={{
+                                    background: pPalette.avatarBg,
+                                    color: pPalette.avatarInk,
+                                  }}
+                                >
+                                  {peer.displayName.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="pip-label">
+                                <span>{peer.displayName}</span>
+                                {peer.meta?.micEnabled === false && <MicOff size={11} />}
+                              </div>
+                            </motion.div>
+                          )
+                        })}
+                      </AnimatePresence>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                  {isLocalSharer && localShareSource === 'file' && hudVisible && (
+                    <motion.div
+                      className="theater-hud"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 12 }}
+                      transition={SPRINGS.snappy}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="movie-scrubber-row">
+                        <button
+                          type="button"
+                          className="hud-icon-btn"
+                          onClick={onToggleMoviePlay}
+                          aria-label={localMovieState.paused ? 'Play' : 'Pause'}
+                        >
+                          {localMovieState.paused ? <Play size={16} /> : <Pause size={16} />}
+                        </button>
+                        <span className="time-code">
+                          {formatDuration(localMovieState.currentTime)}
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={localMovieState.duration || 100}
+                          step={0.5}
+                          value={localMovieState.currentTime}
+                          onChange={(e) => onSeekMovie(Number(e.target.value))}
+                          className="seek-slider"
+                        />
+                        <span className="time-code">
+                          {formatDuration(localMovieState.duration)}
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="idle-stage"
+                className="idle-stage"
+                initial={{ opacity: 0, scale: 0.985 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.985 }}
+                transition={{ duration: 0.2 }}
+              >
+                <LayoutGroup id="room-participant-grid">
+                  <div className={`video-grid ${gridColsClass}`}>
+                    <AnimatePresence mode="popLayout">
+                      <SpotlightParticipantCard
+                        key="self-card"
+                        layoutId="card-self"
+                        className="participant-card"
+                        style={{
+                          background: selfPalette.cardBg,
+                          borderColor: selfPalette.cardBorder,
+                        }}
+                      >
+                        {localCamStream && camEnabled ? (
+                          <StreamVideo stream={localCamStream} muted mirror className="tile-video" />
                         ) : (
                           <div className="tile-avatar-wrap">
-                            <div
+                            <motion.div
                               className="tile-avatar"
+                              initial={{ scale: 0.9 }}
+                              animate={{ scale: 1 }}
+                              transition={SPRINGS.pop}
                               style={{
-                                background: peerPalette.avatarBg,
-                                borderColor: peerPalette.cardBorder,
-                                color: peerPalette.avatarInk,
+                                background: selfPalette.avatarBg,
+                                borderColor: selfPalette.cardBorder,
+                                color: selfPalette.avatarInk,
                               }}
                             >
-                              {peer.displayName.charAt(0).toUpperCase()}
-                            </div>
+                              {selfInitial || <User size={28} />}
+                            </motion.div>
                           </div>
                         )}
                         <div className="tile-footer">
-                          <span className="tile-name">{peer.displayName}</span>
-                          <span
-                            className={`mic-badge ${peer.meta?.micEnabled !== false ? 'is-live' : ''}`}
+                          <span className="tile-name">{displayName.trim() || 'You'}</span>
+                          <motion.span
+                            key={micEnabled ? 'mic-on' : 'mic-off'}
+                            className={`mic-badge ${micEnabled ? 'is-live' : ''}`}
+                            initial={{ scale: 0.75 }}
+                            animate={{ scale: 1 }}
+                            transition={SPRINGS.pop}
                           >
-                            {peer.meta?.micEnabled !== false ? (
-                              <Mic size={13} />
-                            ) : (
-                              <MicOff size={13} />
-                            )}
-                          </span>
+                            {micEnabled ? <Mic size={13} /> : <MicOff size={13} />}
+                          </motion.span>
                         </div>
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-            </div>
-          )}
+                      </SpotlightParticipantCard>
+
+                      {peerList.length === 0 ? (
+                        <SpotlightParticipantCard
+                          key="waiting-card"
+                          layoutId="card-waiting"
+                          className="participant-card waiting-card"
+                        >
+                          <div className="waiting-inner">
+                            <motion.button
+                              type="button"
+                              className="copy-invite-cta"
+                              onClick={copyLink}
+                              whileHover={{ y: -1 }}
+                              whileTap={{ scale: 0.96 }}
+                            >
+                              {copied ? <Check size={15} /> : <Copy size={15} />}
+                              <span>{copied ? 'Link copied' : 'Copy invite link'}</span>
+                            </motion.button>
+                            <p>Waiting for someone to join</p>
+                          </div>
+                        </SpotlightParticipantCard>
+                      ) : (
+                        peerList.map((peer, idx) => {
+                          const peerPalette = getUserCardPalette(
+                            peer.displayName || peer.peerId,
+                            (selfPalette.index + idx) % 6,
+                          )
+                          return (
+                            <SpotlightParticipantCard
+                              key={peer.peerId}
+                              layoutId={`card-${peer.peerId}`}
+                              className="participant-card"
+                              style={{
+                                background: peerPalette.cardBg,
+                                borderColor: peerPalette.cardBorder,
+                              }}
+                            >
+                              {isHost && (
+                                <motion.button
+                                  type="button"
+                                  className="tile-remove-btn"
+                                  onClick={() => onRemovePeer?.(peer.peerId)}
+                                  aria-label={`Remove ${peer.displayName}`}
+                                  title={`Remove ${peer.displayName}`}
+                                  whileHover={{ scale: 1.1 }}
+                                  whileTap={{ scale: 0.88 }}
+                                >
+                                  <UserX size={14} />
+                                </motion.button>
+                              )}
+                              {peer.camStream && peer.meta?.camEnabled !== false ? (
+                                <StreamVideo
+                                  stream={peer.camStream}
+                                  muted
+                                  className="tile-video"
+                                />
+                              ) : (
+                                <div className="tile-avatar-wrap">
+                                  <motion.div
+                                    className="tile-avatar"
+                                    initial={{ scale: 0.88 }}
+                                    animate={{ scale: 1 }}
+                                    transition={SPRINGS.pop}
+                                    style={{
+                                      background: peerPalette.avatarBg,
+                                      borderColor: peerPalette.cardBorder,
+                                      color: peerPalette.avatarInk,
+                                    }}
+                                  >
+                                    {peer.displayName.charAt(0).toUpperCase()}
+                                  </motion.div>
+                                </div>
+                              )}
+                              <div className="tile-footer">
+                                <span className="tile-name">{peer.displayName}</span>
+                                <motion.span
+                                  key={peer.meta?.micEnabled !== false ? 'live' : 'muted'}
+                                  className={`mic-badge ${peer.meta?.micEnabled !== false ? 'is-live' : ''}`}
+                                  initial={{ scale: 0.75 }}
+                                  animate={{ scale: 1 }}
+                                  transition={SPRINGS.pop}
+                                >
+                                  {peer.meta?.micEnabled !== false ? (
+                                    <Mic size={13} />
+                                  ) : (
+                                    <MicOff size={13} />
+                                  )}
+                                </motion.span>
+                              </div>
+                            </SpotlightParticipantCard>
+                          )
+                        })
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </LayoutGroup>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </main>
 
         <WhisperDrawer
@@ -594,237 +765,252 @@ export default function RoomView({
 
       {/* Clean Icon-Only Control Dock */}
       <footer className="control-dock">
-        <div className="dock-pill">
-          <button
-            type="button"
+        <motion.div
+          className="dock-pill"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={SPRINGS.gentle}
+        >
+          <SpringIconButton
             className={`dock-icon-btn ${micEnabled ? '' : 'is-muted'}`}
             onClick={onToggleMic}
-            aria-label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
+            ariaLabel={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
             title={micEnabled ? 'Mute microphone (Alt+M)' : 'Unmute microphone (Alt+M)'}
           >
             {micEnabled ? <Mic size={19} /> : <MicOff size={19} />}
-          </button>
+          </SpringIconButton>
 
-          <button
-            type="button"
+          <SpringIconButton
             className={`dock-icon-btn ${camEnabled ? '' : 'is-muted'}`}
             onClick={onToggleCam}
-            aria-label={camEnabled ? 'Turn camera off' : 'Turn camera on'}
+            ariaLabel={camEnabled ? 'Turn camera off' : 'Turn camera on'}
             title={camEnabled ? 'Turn camera off' : 'Turn camera on'}
           >
             {camEnabled ? <Video size={19} /> : <VideoOff size={19} />}
-          </button>
+          </SpringIconButton>
 
           <span className="dock-divider" aria-hidden="true" />
 
           {!localShareStream ? (
-            <button
-              type="button"
+            <SpringIconButton
               className="dock-icon-btn is-primary"
               onClick={() => onStartScreenShare(shareMode, includeDeviceAudio)}
-              aria-label="Share screen"
+              ariaLabel="Share screen"
               title="Share screen"
             >
               <Monitor size={19} />
-            </button>
+            </SpringIconButton>
           ) : (
-            <button
-              type="button"
+            <SpringIconButton
               className="dock-icon-btn is-sharing-stop"
               onClick={onStopSharing}
-              aria-label="Stop sharing"
+              ariaLabel="Stop sharing"
               title="Stop sharing"
             >
               <MonitorOff size={19} />
-            </button>
+            </SpringIconButton>
           )}
 
           <span className="dock-divider" aria-hidden="true" />
 
-          <button
-            type="button"
+          <SpringIconButton
             className="dock-icon-btn"
             onClick={onActivateDecoy}
-            aria-label="Hide screen"
+            ariaLabel="Hide screen"
             title="Hide screen (Double Esc)"
           >
             <EyeOff size={19} />
-          </button>
+          </SpringIconButton>
 
-          <button
-            type="button"
+          <SpringIconButton
             className={`dock-icon-btn ${chatOpen ? 'is-active' : ''}`}
             onClick={() => setChatOpen((v) => !v)}
-            aria-label="Chat"
+            ariaLabel="Chat"
             title="Chat"
           >
             <MessageCircle size={19} />
-            {unreadCount > 0 && <span className="unread-dot">{unreadCount}</span>}
-          </button>
+            <AnimatePresence>
+              {unreadCount > 0 && (
+                <motion.span
+                  className="unread-dot"
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  exit={{ scale: 0 }}
+                  transition={SPRINGS.pop}
+                >
+                  {unreadCount}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </SpringIconButton>
 
           <div className="more-menu-wrap">
-            <button
-              type="button"
+            <SpringIconButton
               className={`dock-icon-btn ${showMoreMenu ? 'is-active' : ''}`}
               onClick={() => setShowMoreMenu((v) => !v)}
-              aria-label="More options"
+              ariaLabel="More options"
               title="More options"
             >
               <MoreHorizontal size={19} />
-            </button>
+            </SpringIconButton>
 
-            {showMoreMenu && (
-              <div className="more-popover">
-                <div className="popover-section">
-                  <div className="popover-heading">Share mode</div>
-                  <div className="popover-pills">
-                    {[
-                      { id: 'movie', label: 'Movie' },
-                      { id: 'presentation', label: 'Slides' },
-                      { id: 'screen', label: 'Screen' },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={shareMode === m.id ? 'is-active' : ''}
-                        onClick={() => {
-                          setShareMode(m.id)
-                          setShowMoreMenu(false)
-                        }}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="popover-row-btn"
-                  onClick={() => {
-                    setShowMoreMenu(false)
-                    fileInputRef.current?.click()
-                  }}
+            <AnimatePresence>
+              {showMoreMenu && (
+                <motion.div
+                  className="more-popover"
+                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                  transition={SPRINGS.snappy}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <FileVideo size={15} />
-                    <span>Play movie file...</span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`popover-row-btn ${soundActive ? 'is-active' : ''}`}
-                  onClick={() => {
-                    onToggleDeviceAudio()
-                    setShowMoreMenu(false)
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    {soundActive ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                    <span>
-                      {localShareStream && !shareHasAudio
-                        ? 'Re-share with sound'
-                        : soundActive
-                          ? 'Device sound: On'
-                          : 'Device sound: Off'}
-                    </span>
-                  </span>
-                  {soundActive && <Check size={14} />}
-                </button>
-
-                {hasStageShare && (
-                  <button
-                    type="button"
-                    className="popover-row-btn"
-                    onClick={() => {
-                      setShowPip((v) => !v)
-                      setShowMoreMenu(false)
-                    }}
-                  >
-                    {showPip ? <EyeOff size={15} /> : <Eye size={15} />}
-                    <span>{showPip ? 'Hide camera bubbles' : 'Show camera bubbles'}</span>
-                  </button>
-                )}
-
-                {isHost && (
-                  <button
-                    type="button"
-                    className="popover-row-btn"
-                    onClick={() => {
-                      onToggleRoomLock()
-                      setShowMoreMenu(false)
-                    }}
-                  >
-                    {roomLocked ? <Lock size={15} /> : <Unlock size={15} />}
-                    <span>
-                      {roomLocked ? 'Unlock room' : 'Lock room'}
-                    </span>
-                  </button>
-                )}
-
-                {isHost && peerList.length > 0 && (
                   <div className="popover-section">
-                    <div className="popover-heading">People</div>
-                    <div className="popover-list">
-                      {peerList.map((peer) => (
-                        <div key={`m-${peer.peerId}`} className="popover-person-row">
-                          <span className="popover-person-name">{peer.displayName}</span>
-                          <button
-                            type="button"
-                            className="popover-remove-btn"
-                            onClick={() => {
-                              onRemovePeer?.(peer.peerId)
-                              setShowMoreMenu(false)
-                            }}
-                            aria-label={`Remove ${peer.displayName}`}
-                            title={`Remove ${peer.displayName}`}
-                          >
-                            <UserX size={13} />
-                            <span>Remove</span>
-                          </button>
-                        </div>
+                    <div className="popover-heading">Share mode</div>
+                    <div className="popover-pills">
+                      {[
+                        { id: 'movie', label: 'Movie' },
+                        { id: 'presentation', label: 'Slides' },
+                        { id: 'screen', label: 'Screen' },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={shareMode === m.id ? 'is-active' : ''}
+                          onClick={() => {
+                            setShareMode(m.id)
+                            setShowMoreMenu(false)
+                          }}
+                        >
+                          {m.label}
+                        </button>
                       ))}
                     </div>
                   </div>
-                )}
 
-                <div className="popover-section">
-                  <div className="popover-heading">Browser tab</div>
-                  <div className="popover-list">
-                    {STEALTH_PRESETS.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`popover-row-btn ${stealthPreset === p.id ? 'is-active' : ''}`}
-                        onClick={() => {
-                          setStealthPreset(p.id)
-                          setShowMoreMenu(false)
-                        }}
-                      >
-                        <span>{p.label}</span>
-                        {stealthPreset === p.id && <Check size={14} />}
-                      </button>
-                    ))}
+                  <button
+                    type="button"
+                    className="popover-row-btn"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      fileInputRef.current?.click()
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <FileVideo size={15} />
+                      <span>Play movie file...</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`popover-row-btn ${soundActive ? 'is-active' : ''}`}
+                    onClick={() => {
+                      onToggleDeviceAudio()
+                      setShowMoreMenu(false)
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      {soundActive ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                      <span>
+                        {localShareStream && !shareHasAudio
+                          ? 'Re-share with sound'
+                          : soundActive
+                            ? 'Device sound: On'
+                            : 'Device sound: Off'}
+                      </span>
+                    </span>
+                    {soundActive && <Check size={14} />}
+                  </button>
+
+                  {hasStageShare && (
+                    <button
+                      type="button"
+                      className="popover-row-btn"
+                      onClick={() => {
+                        setShowPip((v) => !v)
+                        setShowMoreMenu(false)
+                      }}
+                    >
+                      {showPip ? <EyeOff size={15} /> : <Eye size={15} />}
+                      <span>{showPip ? 'Hide camera bubbles' : 'Show camera bubbles'}</span>
+                    </button>
+                  )}
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      className="popover-row-btn"
+                      onClick={() => {
+                        onToggleRoomLock()
+                        setShowMoreMenu(false)
+                      }}
+                    >
+                      {roomLocked ? <Lock size={15} /> : <Unlock size={15} />}
+                      <span>{roomLocked ? 'Unlock room' : 'Lock room'}</span>
+                    </button>
+                  )}
+
+                  {isHost && peerList.length > 0 && (
+                    <div className="popover-section">
+                      <div className="popover-heading">People</div>
+                      <div className="popover-list">
+                        {peerList.map((peer) => (
+                          <div key={`m-${peer.peerId}`} className="popover-person-row">
+                            <span className="popover-person-name">{peer.displayName}</span>
+                            <button
+                              type="button"
+                              className="popover-remove-btn"
+                              onClick={() => {
+                                onRemovePeer?.(peer.peerId)
+                                setShowMoreMenu(false)
+                              }}
+                              aria-label={`Remove ${peer.displayName}`}
+                              title={`Remove ${peer.displayName}`}
+                            >
+                              <UserX size={13} />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="popover-section">
+                    <div className="popover-heading">Browser tab</div>
+                    <div className="popover-list">
+                      {STEALTH_PRESETS.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`popover-row-btn ${stealthPreset === p.id ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setStealthPreset(p.id)
+                            setShowMoreMenu(false)
+                          }}
+                        >
+                          <span>{p.label}</span>
+                          {stealthPreset === p.id && <Check size={14} />}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <span className="dock-divider" aria-hidden="true" />
 
-          <button
-            type="button"
+          <SpringIconButton
             className="dock-icon-btn is-leave"
             onClick={onLeave}
-            aria-label="Leave call"
+            ariaLabel="Leave call"
             title="Leave"
           >
             <PhoneOff size={19} />
-          </button>
-        </div>
+          </SpringIconButton>
+        </motion.div>
       </footer>
-    </div>
+    </motion.div>
   )
 }
